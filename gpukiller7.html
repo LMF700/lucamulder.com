@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GPUkiller 7</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07113c}canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}canvas.dragging{cursor:grabbing}</style></head><body><canvas id="gl"></canvas><script>
+const c=document.querySelector('#gl'),g=c.getContext('webgl',{alpha:false,antialias:false,powerPreference:'high-performance'});
+if(!g){document.body.textContent='WebGL unavailable. It is done. You cannot do anything here so uh yeah thats kinda bad';}else{
+const vs=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
+const fs=`precision highp float;uniform vec2 res;uniform float tm,sd,zm,palId;uniform vec2 off;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+sd*91.7)*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.)),f.x),f.y);}
+float fb(vec2 p){float v=0.,a=.55;for(int i=0;i<5;i++){v+=n(p)*a;p*=2.03;a*=.5;}return v/.96875;}
+vec3 palette(float x){
+ vec3 a[8];
+ // Palette 0: The GPU Killer - Classic wrecker of software
+ if(palId>2.5&&palId<3.5){
+ a[0]=vec3(.02,.06,.40);a[1]=vec3(.08,.31,.88);a[2]=vec3(.40,.81,1.);a[3]=vec3(.82,.95,1.);
+ a[4]=vec3(.78,.56,.91);a[5]=vec3(1.,.20,.57);a[6]=vec3(1.,.42,.19);a[7]=vec3(1.,.80,.38);
+ } else if(palId<.5){ // Doppler'd: dark green / olive / burnt orange / deep red / violet dominate
+ a[0]=vec3(.005,.20,.015);a[1]=vec3(.01,.34,.015);a[2]=vec3(.28,.25,.005);a[3]=vec3(.48,.16,.005);
+ a[4]=vec3(.48,.025,.012);a[5]=vec3(.30,.005,.12);a[6]=vec3(.78,.015,.025);a[7]=vec3(.65,.0,.91);
+ } else if(palId<1.5){ // Electromagnetic: deep teal / slate / red dominate
+ a[0]=vec3(.005,.18,.17);a[1]=vec3(.0,.30,.28);a[2]=vec3(.035,.12,.15);a[3]=vec3(.20,.23,.24);
+ a[4]=vec3(.30,.015,.025);a[5]=vec3(.42,.025,.04);a[6]=vec3(.0,.83,.76);a[7]=vec3(1.,.48,.49);
+ } else if(palId<2.5){ // Plasmatic — flipped, with dark violet tones dominant
+ a[0]=vec3(1.,1.,.94);a[1]=vec3(1.,.94,.48);a[2]=vec3(.72,.58,.32);a[3]=vec3(.36,.24,.49);
+ a[4]=vec3(.20,.13,.34);a[5]=vec3(.14,.075,.27);a[6]=vec3(.27,.16,.48);a[7]=vec3(.40,.28,.66);
+ } else { // Fire: deep reds / burnt orange / midnight blue dominate
+ a[0]=vec3(.28,.003,.008);a[1]=vec3(.48,.018,.004);a[2]=vec3(.48,.12,.005);a[3]=vec3(.32,.08,.008);
+ a[4]=vec3(.20,.025,.018);a[5]=vec3(.015,.10,.27);a[6]=vec3(1.,.49,.0);a[7]=vec3(1.,1.,1.);
+ }
+ float z=fract(x)*8.;int i=int(floor(z));float f=smoothstep(0.,1.,fract(z));
+ if(i==0)return mix(a[0],a[1],f);if(i==1)return mix(a[1],a[2],f);if(i==2)return mix(a[2],a[3],f);if(i==3)return mix(a[3],a[4],f);
+ if(i==4)return mix(a[4],a[5],f);if(i==5)return mix(a[5],a[6],f);if(i==6)return mix(a[6],a[7],f);return mix(a[7],a[0],f);
+}
+void main(){vec2 uv=gl_FragCoord.xy/res-.5;uv.x*=res.x/res.y;vec2 p=uv*5.2/zm+off;float t=tm;
+ vec2 w=vec2(fb(p*1.25+vec2(t,.7)),fb(p*1.25+vec2(8.4,-t*.83)));vec2 q=p+(w-.5)*3.9;q+=.34*vec2(sin(q.y*2.15+t*1.3),cos(q.x*1.9-t));
+ vec2 w2=vec2(fb(q*1.8+vec2(2.1,-t*.7)),fb(q*1.8+vec2(-4.3,t*.8)));vec2 r=q+(w2-.5)*2.5;
+ float f=fb(r*2.45+vec2(t*.3,-t*.22)),d=fb(r*5.2+vec2(-t*.4,t*.35));float field=f*.76+d*.24;
+ float v=field*4.8+.11*sin(field*31.+d*5.);vec3 col=palette(v*1.42+.5);
+ float seam=1.-smoothstep(.018,.075,abs(fract(v*1.42)-.5));float hi=1.-smoothstep(.012,.045,abs(fract(v*1.42+.10)-.5));
+ col=mix(col,vec3(.012,.045,.30),seam*.48);col=mix(col,vec3(1.),hi*.10);gl_FragColor=vec4(col,1.);
+}`;
+function sh(type,src){let s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));return s}
+let pr=g.createProgram();g.attachShader(pr,sh(g.VERTEX_SHADER,vs));g.attachShader(pr,sh(g.FRAGMENT_SHADER,fs));g.linkProgram(pr);g.useProgram(pr);
+let b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);let a=g.getAttribLocation(pr,'p');g.enableVertexAttribArray(a);g.vertexAttribPointer(a,2,g.FLOAT,false,0,0);
+let U={res:g.getUniformLocation(pr,'res'),tm:g.getUniformLocation(pr,'tm'),sd:g.getUniformLocation(pr,'sd'),zm:g.getUniformLocation(pr,'zm'),off:g.getUniformLocation(pr,'off'),pal:g.getUniformLocation(pr,'palId')};
+let zoom=1,x=0,y=0,seed=Math.random()*1000,flow=1,paletteId=3,t=0,last=0;
+function size(){let d=Math.min(devicePixelRatio||1,1.75);c.width=innerWidth*d;c.height=innerHeight*d;g.viewport(0,0,c.width,c.height);g.uniform2f(U.res,c.width,c.height)}addEventListener('resize',size);size();
+function frame(now){if(last)t+=(now-last)/1000*flow;last=now;g.uniform1f(U.tm,t*.075);g.uniform1f(U.sd,seed);g.uniform1f(U.zm,zoom);g.uniform2f(U.off,x,y);g.uniform1f(U.pal,paletteId);g.drawArrays(g.TRIANGLE_STRIP,0,4);requestAnimationFrame(frame)}requestAnimationFrame(frame);
+function z(v){zoom=Math.max(.35,Math.min(8,v))}
+let dragging=false,px=0,py=0;
+c.addEventListener('pointerdown',e=>{dragging=true;px=e.clientX;py=e.clientY;c.classList.add('dragging');c.setPointerCapture(e.pointerId)});
+c.addEventListener('pointermove',e=>{if(!dragging)return;let dx=e.clientX-px,dy=e.clientY-py;px=e.clientX;py=e.clientY;x-=dx/innerHeight*5.2/zoom;y+=dy/innerHeight*5.2/zoom});
+function endDrag(){dragging=false;c.classList.remove('dragging')}c.addEventListener('pointerup',endDrag);c.addEventListener('pointercancel',endDrag);
+c.addEventListener('wheel',e=>{e.preventDefault();z(zoom*(e.deltaY<0?1.12:1/1.12))},{passive:false});
+addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(e.shiftKey&&k==='w'){e.preventDefault();flow=Math.min(8,flow+.25);return}if(e.shiftKey&&k==='s'){e.preventDefault();flow=Math.max(0,flow-.25);return}if(e.shiftKey&&k==='p'){e.preventDefault();paletteId=(paletteId+1)%5;return}
+ if([' ','+','=','-','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();let s=.22/zoom;
+ switch(k){case'+':case'=':z(zoom*1.22);break;case'-':z(zoom/1.22);break;case'arrowup':case'w':y-=s;break;case'arrowdown':case's':y+=s;break;case'arrowleft':case'a':x-=s;break;case'arrowright':case'd':x+=s;break;case'0':zoom=1;x=0;y=0;break;case'r':seed=Math.random()*1000;break;case' ':flow=flow===0?1:0;break;case'f':if(!document.fullscreenElement)document.documentElement.requestFullscreen?.();else document.exitFullscreen?.();break;case'1':paletteId=0;break;case'2':paletteId=1;break;case'3':paletteId=2;break;case'4':paletteId=3;break;case'5':paletteId=4;break;}
+});
+}
+</script></body></html>

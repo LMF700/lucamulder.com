@@ -1,9 +1,19 @@
-[assets/effects/]
-  lightning.png
-  smoke.png
-  sparks.png
-  steam.png
-  water-flow.png
+Missing visual assets referenced by the game. Keep the current crisp pixel-art style,
+transparent backgrounds for sprites, and consistent top-left lighting.
+
+[assets/characters/]
+  stickman.png                  Idle/player base sprite
+  stickman-walking.png          Walking cycle sheet or animated frames
+  stickman-jumping.png          Jump pose
+  stickman-crouching.png        Crouch/shelter pose
+
+[assets/tools/]                 Inventory icons and held-tool art
+  iron-pickaxe.png              Iron head, slightly faster starter-tier pickaxe
+  copper-pickaxe.png            Copper head; design can imply charging momentum
+  voltite-slammers.png          Matched purple-lavender pair, one for each hand
+  compute-pickaxe.png           Pickaxe with a small memory/computing motif
+  streaking-pickaxe.png         Pickaxe with a repeated-hit/streak motif
+
 [assets/items/]
   blank-board.png
   blasting-frame.png
@@ -19,6 +29,7 @@
   wire.png
   x2-multiplier.png
   x4-multiplier.png
+
 [assets/machines/]
   accumulator.png
   blast-burner.png
@@ -31,7 +42,24 @@
   transistor-fabricator.png
   water-pump.png
   waterwheel.png
+
 [assets/resources/]
   zinc-deposit.png
+
 [assets/infrastructure/]
   brass-channel.png
+
+[assets/effects/]
+  lightning.png
+  smoke.png
+  sparks.png
+  steam.png
+  water-flow.png
+
+Voltite palette sampled from assets/items/voltite.png:
+  shadow #7E57C2
+  body   #9575CD
+  light  #B39DDB
+  shine  #D1C4E9
+
+Audio asset filenames and recording notes are in audio-assets/README.md.

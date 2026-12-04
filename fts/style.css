@@ -36,7 +36,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .tutorial-arrow span { max-width:150px; white-space:nowrap; }
 .tutorial-arrow-directional { z-index:16; }
 .craft-recipe.tutorial-recipe-target { position:relative; background:#302e08; outline:2px solid #f4ef00; outline-offset:-2px; box-shadow:inset 4px 0 #f4ef00; animation:tutorial-recipe-glow .8s steps(2) infinite alternate; }
-.tutorial-recipe-target[data-machine-recipe], .tutorial-recipe-target[data-machine-input] { outline:2px solid #f4ef00; outline-offset:2px; box-shadow:0 0 0 3px #050505,0 0 13px #f4ef00; animation:tutorial-recipe-glow .8s steps(2) infinite alternate; }
+.tutorial-recipe-target[data-machine-recipe], .tutorial-recipe-target[data-machine-input], .tutorial-recipe-target[data-action], .tutorial-recipe-target.industry-progress { outline:2px solid #f4ef00; outline-offset:2px; box-shadow:0 0 0 3px #050505,0 0 13px #f4ef00; animation:tutorial-recipe-glow .8s steps(2) infinite alternate; }
 @keyframes tutorial-recipe-glow { to { box-shadow:inset 4px 0 #fff; filter:brightness(1.4); } }
 @keyframes tutorial-point { to { transform:translateY(7px); } }
 .highlight-button.active { color: #f4ef00; border-color: #f4ef00; background: #14200aeF; }

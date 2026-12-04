@@ -27,7 +27,10 @@ assert.match(game, /if \(Math\.random\(\) < WEATHER_TUNING\.stormChancePerCheck\
 // New world starts with exactly two tools, with no compass, resources, materials,
 // channel stock, chutes, modules, or other crafted items supplied for free.
 const reset = game.slice(game.indexOf('  function resetInventory() {'), game.indexOf('\n  function itemCount(id)', game.indexOf('  function resetInventory() {')));
-assert.match(reset, /state\.materials = \{[\s\S]*?metal: 0, glassPane: 0, wire: 0, stone: 0, wood: 0/);
+assert.match(reset, /state\.materials = \{[\s\S]*?glassPane: 0, wire: 0, stone: 0, wood: 0/);
+assert.doesNotMatch(reset, /\bmetal\b/);
+assert.match(game, /hygrometer: \{ name: 'Hygrometer', inputs: \{ ironPlate: 2/);
+assert.match(game, /remoteDisplay: \{ name: 'Remote Display', inputs: \{ ironPlate: 2/);
 assert.match(reset, /for \(const id of Object\.keys\(state\.inventory\)\) state\.inventory\[id\] = 0/);
 assert.match(reset, /state\.inventory\.compass = 0/);
 assert.match(reset, /state\.inventory\.stonePickaxe = 1/);

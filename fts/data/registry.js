@@ -8,6 +8,11 @@
     // Starting tools and existing infrastructure.
     compass: ['Compass','tool','tools/compass.png','✥'],
     stonePickaxe: ['Stone Pickaxe','tool','tools/stone-pickaxe.png','⚒'],
+    ironPickaxe: ['Iron Pickaxe','tool','tools/iron-pickaxe.png','⚒'],
+    copperPickaxe: ['Copper Pickaxe','tool','tools/copper-pickaxe.png','⚒'],
+    voltiteSlammers: ['Voltite Slammers','tool','tools/voltite-slammers.png','⚒'],
+    computePickaxe: ['Compute Pickaxe','tool','tools/compute-pickaxe.png','⚒'],
+    streakingPickaxe: ['Streaking Pickaxe','tool','tools/streaking-pickaxe.png','⚒'],
     stoneAxe: ['Stone Axe','tool','tools/stone-axe.png','⚒'],
     iron: ['Iron Channel','infrastructure','infrastructure/iron-channel.png','▰'],
     concrete: ['Concrete Channel','infrastructure','infrastructure/concrete-channel.png','▰'],
@@ -51,7 +56,6 @@
     transformer: ['Transformer','component','items/transformer.png','ϟ'],
     mainsSupply: ['Mains Supply','machine','machines/mains-supply.png','ϟ'],
     battery: ['Battery','component','items/battery.png','▣'],
-    metal: ['Metal Plate','component','items/metal-plate.png','▱'],
     wire: ['Wire','component','items/wire.png','⌁'],
     shaft: ['Shaft','component','items/shaft.png','━'],
     tungstenShaft: ['Tungsten Shaft','component','items/tungsten-shaft.png','━'],
@@ -126,6 +130,12 @@
   };
 
   const handRecipes = {
+    // Prototype tool costs; each Voltite Slammers item equips the matched pair.
+    ironPickaxe: { name: 'Iron Pickaxe', inputs: { ironIngot: 3, shaft: 1 }, output: { ironPickaxe: 1 }, station: 'inventory', seconds: 0 },
+    copperPickaxe: { name: 'Copper Pickaxe', inputs: { copperIngot: 3, shaft: 1 }, output: { copperPickaxe: 1 }, station: 'inventory', seconds: 0 },
+    voltiteSlammers: { name: 'Voltite Slammers', inputs: { voltite: 4, ironPlate: 2 }, output: { voltiteSlammers: 1 }, station: 'inventory', seconds: 0 },
+    computePickaxe: { name: 'Compute Pickaxe', inputs: { silicon: 2, ironPlate: 2 }, output: { computePickaxe: 1 }, station: 'inventory', seconds: 0 },
+    streakingPickaxe: { name: 'Streaking Pickaxe', inputs: { copperIngot: 3, silicon: 1 }, output: { streakingPickaxe: 1 }, station: 'inventory', seconds: 0 },
     shaft: { name: 'Shaft', inputs: { stone: 2 }, output: { shaft: 1 }, station: 'inventory', seconds: 0 },
     tungstenShaft: { name: 'Tungsten Shaft', inputs: { tungstenIngot: 2 }, output: { tungstenShaft: 1 }, station: 'inventory', seconds: 0 },
     drillBit: { name: 'Drill Bit', inputs: { polishedStone: 2, shaft: 1 }, output: { drillBit: 1 }, station: 'inventory', seconds: 0 },
@@ -145,6 +155,7 @@
     concrete: {name: 'Concrete Channel', inputs: {stonePowder: 10}, output: {concrete: 50}, station: 'inventory', seconds: 0 },
     glass: {name: 'Glass Channel', inputs: {glassPane: 3}, output: {glass: 33}, station: 'inventory', seconds: 0 },
     brass: {name: 'Brass Channel', inputs: {brassPlate: 2}, output: {brass: 50}, station: 'inventory', seconds: 0 },
+    chute: {name: 'Chute', inputs: {ironPlate: 1, brassPlate: 1}, output: {chute: 1}, station: 'inventory', seconds: 0 },
     wire: {name: "Wire", inputs: {copperIngot: 1, silicon: 1 }, output: {wire: 10}, station: 'inventory', seconds: 0 },
   };
 
@@ -196,7 +207,7 @@
     mainsSupply: { name: 'Mains Supply', inputs: { copperCoil: 1, logicBoard: 1, transformer: 1 }, output: { mainsSupply: 1 } },
     conveyorBelt: { name: 'Conveyor Belt', inputs: { belt: 1, conveyorChassis: 1 }, output: { conveyorBelt: 1 } },
     waterPump: { name: 'Water Pump', inputs: { ironPlate: 3, shaft: 1 }, output: { pump: 1 } },
-    ironFlattener: { name: 'Iron Flattener', inputs: { ironIngot: 3, shaft: 1 }, output: { ironFlattener: 1 } }
+    // Iron Flattener is hand-crafted from its component recipe above.
   };
 
   const worldAssets = {

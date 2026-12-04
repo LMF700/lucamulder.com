@@ -35,7 +35,11 @@
     sand: '#e5df20', sandEdge: '#b3aa17', water: '#287cf5', waterDark: '#084bb9', waterEdge: '#0861d6',
     ink: '#080808', white: '#f5f5f5', yellow: '#f4ef00', grey: '#929292', greyDark: '#656565'
   };
-  const sound = { context: null, master: null, enabled: false, preferenceChosen: false, timer: null, step: 0, nextNoteTime: 0, footstepTimer: 0 };
+  const sound = { context: null, master: null, enabled: false, preferenceChosen: false, timer: null, step: 0, nextNoteTime: 0, footstepTimer: 0, files: new Map(), filePaths: {
+    mine: 'audio-assets/sfx/mine.wav', step: 'audio-assets/sfx/footstep-grass.wav',
+    jump: 'audio-assets/sfx/jump.wav', chop: 'audio-assets/sfx/chop-wood.wav',
+    ui: 'audio-assets/sfx/ui-confirm.wav'
+  } };
   const MUSIC = {
     beat: 0.42,
     chords: [
@@ -96,6 +100,7 @@
     if (!enabled) {
       if (sound.master && sound.context) sound.master.gain.setTargetAtTime(0, sound.context.currentTime, .25);
       if (sound.timer !== null) { clearInterval(sound.timer); sound.timer = null; }
+      for (const audio of sound.files.values()) if (audio) audio.pause();
       return;
     }
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -110,6 +115,13 @@
       sound.master.connect(compressor); compressor.connect(sound.context.destination);
     }
     sound.context.resume();
+    for (const [key, path] of Object.entries(sound.filePaths)) {
+      if (sound.files.has(key)) continue;
+      const audio = new Audio(path);
+      audio.preload = 'auto'; audio.volume = 0.7;
+      audio.addEventListener('error', () => sound.files.set(key, null), { once: true });
+      sound.files.set(key, audio);
+    }
     sound.master.gain.setTargetAtTime(.24, sound.context.currentTime, .18);
     if (sound.timer === null) {
       sound.step = 0;
@@ -120,12 +132,22 @@
   }
   function playUiChime() {
     if (!sound.enabled || !sound.context) return;
+    const uiFile = sound.files.get('ui');
+    if (uiFile) { const instance = uiFile.cloneNode(); instance.play().catch(() => {}); return; }
     const now = sound.context.currentTime + 0.01;
     audioNote(587.33, now, 0.24, { gain: 0.055, cutoff: 4200 });
     audioNote(880.00, now + 0.075, 0.38, { gain: 0.035, cutoff: 5200 });
   }
   function playSoundEffect(kind) {
     if (!sound.enabled || !sound.context) return;
+    const fileKey = kind;
+    const file = sound.files.get(fileKey);
+    if (file) {
+      const instance = file.cloneNode();
+      instance.volume = kind === 'mine' ? 0.55 : 0.7;
+      instance.play().catch(() => {});
+      return;
+    }
     const now = sound.context.currentTime + 0.005;
     if (kind === 'step') {
       audioNote(95, now, 0.09, { gain: 0.035, cutoff: 260, attack: 0.008 });
@@ -196,7 +218,7 @@
     spawn: { x: WORLD.xMin + 900, z: -260 },
     weather: { phase: 'clear', timeLeft: 720, gust: 0 },
     resourceHighlight: false,
-    tutorial: { active: false, step: 0 },
+    tutorial: { active: false, step: 0, hasMoved: false, stepMoved: false },
     player: { x: WORLD.xMin + 900, z: -260, y: 0, vy: 0, grounded: true, facing: 1, walkTime: 0, moving: false, jumpOffset: 0, jumpBuffer: 0, health: 100, crouching: false },
     camera: { x: WORLD.xMin + 900, z: -260, y: 80 },
     nodes: {},
@@ -205,8 +227,9 @@
     nextChannelId: 1,
     nextChuteId: 1,
     inventory: { iron: 0, concrete: 0, glass: 0, chute: 0, hygrometer: 0, remoteDisplay: 0, compass: 0, stonePickaxe: 1, stoneAxe: 1, woodPole: 0, drill: 0, pump: 0 },
+    miningMemory: { computeDepositId: null, streakDepositId: null, streakCount: 0 },
     moduleInventory: { x4: 0, x2: 0 },
-    materials: { metal: 0, glassPane: 0, wire: 0, stone: 0, wood: 0, ironIngot: 0 },
+    materials: { glassPane: 0, wire: 0, stone: 0, wood: 0, ironIngot: 0, ironPlate: 0 },
     bagSlots: Array(27).fill(null),
     bagSlotCounts: Array(27).fill(0),
     hotbar: Array(9).fill(null),
@@ -225,7 +248,7 @@
     tool: 'select',
     channelType: 'iron',
     anchorNodeId: null,
-    pointer: { x: 0, y: 0, inside: false, down: false, mining: false, mineTimer: 0 },
+    pointer: { x: 0, y: 0, inside: false, down: false, rightDown: false, rightTimer: 0, mining: false, mineTimer: 0, mineTargetId: null, mineElapsed: 0 },
     selectedChannelId: null,
     selectedObject: null,
     network: { route: [], flow: 0, waterMultiplier: 1, fillRate: 0 },
@@ -408,13 +431,13 @@
   const ITEM_NAMES = {
     iron: 'Iron Channel', concrete: 'Concrete Channel', glass: 'Glass Channel', chute: 'Chute',
     x4: 'x4 Multiplier', x2: 'x2 Multiplier', hygrometer: 'Hygrometer', remoteDisplay: 'Remote Display',
-    metal: 'Metal Plate', glassPane: 'Glass Pane', wire: 'Wire', compass: 'Compass',
+    glassPane: 'Glass Pane', wire: 'Wire', compass: 'Compass',
     stonePickaxe: 'Stone Pickaxe', stoneAxe: 'Stone Axe', stone: 'Stone', wood: 'Wood', ironIngot: 'Iron',
     woodPole: 'Wood Pole', drill: 'Drill', pump: 'Water Pump'
   };
   const ITEM_GLYPHS = {
     iron: '▰', concrete: '▰', glass: '◇', chute: '▥', x4: '×4', x2: '×2',
-    hygrometer: '◉', remoteDisplay: '▣', metal: 'M', glassPane: '◇', wire: '⌁',
+    hygrometer: '◉', remoteDisplay: '▣', glassPane: '◇', wire: '⌁',
     compass: '✥', stonePickaxe: '⚒', stoneAxe: '⚒', stone: '◆', wood: '▰', ironIngot: 'Fe',
     woodPole: '╱', drill: '⚙', pump: '◈'
   };
@@ -433,7 +456,7 @@
     // A fresh world starts with only the two basic tools. Everything else must
     // be gathered, crafted, produced, or constructed by the player.
     state.materials = {
-      metal: 0, glassPane: 0, wire: 0, stone: 0, wood: 0, ironIngot: 0,
+      glassPane: 0, wire: 0, stone: 0, wood: 0, ironIngot: 0,
       polishedStone: 0, stonePowder: 0, ironOre: 0, copperOre: 0, copperIngot: 0,
       zincOre: 0, zincIngot: 0, brassIngot: 0, brassPlate: 0, ironPlate: 0,
       sand: 0, silicon: 0, clay: 0, castingSand: 0, treeSap: 0, rubber: 0,
@@ -459,6 +482,8 @@
     state.inventorySelection = null;
     state.selectedHotbar = 0;
     state.inventoryOpen = false;
+    state.tutorial = { active: false, step: 0, hasMoved: false, stepMoved: false };
+    state.miningMemory = { computeDepositId: null, streakDepositId: null, streakCount: 0 };
     state.hygrometers = [];
     state.nextHygrometerId = 1;
     state.heldItem = 'stonePickaxe';
@@ -617,8 +642,8 @@
   }
 
   const LEGACY_CRAFT_RECIPES = {
-    hygrometer: { name: 'Hygrometer', inputs: { metal: 2, glassPane: 1, wire: 1 }, output: { hygrometer: 1 }, category: 'Devices' },
-    remoteDisplay: { name: 'Remote Display', inputs: { metal: 2, glassPane: 2, wire: 2 }, output: { remoteDisplay: 1 }, category: 'Devices' },
+    hygrometer: { name: 'Hygrometer', inputs: { ironPlate: 2, glassPane: 1, wire: 1 }, output: { hygrometer: 1 }, category: 'Devices' },
+    remoteDisplay: { name: 'Remote Display', inputs: { ironPlate: 2, glassPane: 2, wire: 2 }, output: { remoteDisplay: 1 }, category: 'Devices' },
     woodPole: { name: 'Wood Pole', inputs: { wood: 2 }, output: { woodPole: 1 }, category: 'Building' }
   };
 
@@ -690,6 +715,7 @@
     if (outputs.iron || outputs.concrete) tutorialReact('channelsCrafted');
     if (outputs.waterwheel) tutorialReact('waterwheelCrafted');
     if (outputs.drill) tutorialReact('drillCrafted');
+    tutorialCheckProgress();
     return true;
   }
 
@@ -784,6 +810,7 @@
     if (!state.inventoryOpen) state.inventorySelection = null;
     if (state.inventoryOpen) { closeInspection(); }
     renderInventory();
+    if (state.tutorial?.active) tutorialCheckProgress();
   }
 
   function selectHotbar(index) {
@@ -792,7 +819,8 @@
     state.selectedHotbar = index;
     state.heldItem = id;
     const tools = {
-      compass: 'compass', stonePickaxe: 'pickaxe', stoneAxe: 'axe', woodPole: 'woodPole',
+      compass: 'compass', stonePickaxe: 'pickaxe', ironPickaxe: 'pickaxe', copperPickaxe: 'pickaxe',
+      voltiteSlammers: 'pickaxe', computePickaxe: 'pickaxe', streakingPickaxe: 'pickaxe', stoneAxe: 'axe', woodPole: 'woodPole',
       pump: 'pump', remoteDisplay: 'remote', chute: 'chute', hygrometer: 'hygrometer',
       iron: 'channel', concrete: 'channel', glass: 'channel', brass: 'channel', x4: 'module', x2: 'module',
       conveyorBelt: 'belt', shaft: 'shaftLink', tungstenShaft: 'moltenLink', mainsCable: 'powerLink'
@@ -811,10 +839,11 @@
       setTool('powerLink');
     } else {
       state.machineToPlace = null;
-      setTool(tools[id] || 'select', ['iron', 'concrete', 'glass', 'brass'].includes(id) ? id : null, !id);
+      const inventoryItem = ['material','component','cast','module'].includes(itemDef?.category);
+      setTool(tools[id] || (inventoryItem ? 'heldItem' : 'select'), ['iron', 'concrete', 'glass', 'brass'].includes(id) ? id : null, !id || inventoryItem);
     }
     updateHotbar();
-    if (state.tutorial?.active) positionTutorialArrow();
+    if (state.tutorial?.active) { tutorialCheckProgress(); positionTutorialArrow(); }
   }
 
   function bindInventoryEvents() {
@@ -1542,8 +1571,8 @@ function drawTerrain() {
   }
 
   function drawSpecialDeposits() {
-    const colors = { copper: '#b86a3d', zinc: '#b7c6cf', silicon: '#6f9bb7', clay: '#a66a45', voltite: '#39dbd4' };
-    const highlightColors = { copper: '#ffbd83', zinc: '#e9f4ff', silicon: '#79d9ff', clay: '#ffb08d', voltite: '#54ffff' };
+    const colors = { copper: '#b86a3d', zinc: '#b7c6cf', silicon: '#6f9bb7', clay: '#a66a45', voltite: '#9575CD' };
+    const highlightColors = { copper: '#ffbd83', zinc: '#e9f4ff', silicon: '#79d9ff', clay: '#ffb08d', voltite: '#D1C4E9' };
     for (const [type, deposits] of Object.entries(state.specialDeposits || {})) {
       for (const deposit of deposits) {
         if (deposit.remaining <= 0 || !isNearCamera(deposit.x, deposit.z)) continue;
@@ -1734,7 +1763,7 @@ function drawTerrain() {
     const p = state.player;
     const ground = terrainHeight(p.x, p.z);
     const spriteKey = p.crouching ? 'crouching' : !p.grounded ? 'jumping' : p.moving ? 'walking' : 'idle';
-    if (drawWorldAsset('characters', spriteKey, p.x, ground + p.jumpOffset + (p.crouching ? 27 : 43), p.z, 54, p.crouching ? 42 : 78)) return;
+    const hasCharacterSprite = drawWorldAsset('characters', spriteKey, p.x, ground + p.jumpOffset + (p.crouching ? 27 : 43), p.z, 54, p.crouching ? 42 : 78);
     const footY = ground + p.jumpOffset;
     const stride = p.moving && p.grounded ? Math.sin(p.walkTime * 11) * 15 : 0;
     const armSwing = p.moving && p.grounded ? Math.sin(p.walkTime * 11 + Math.PI) * 10 : 0;
@@ -1750,16 +1779,40 @@ function drawTerrain() {
     const shadow = project(p.x, ground + 1, p.z);
     ctx.beginPath(); ctx.ellipse(shadow.x, shadow.y + 3, 12, 5, 0, 0, Math.PI * 2); ctx.fillStyle = '#00000030'; ctx.fill();
     function limb(a, b, width = 5) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.stroke(); }
-    limb(neck, chest, 6); limb(chest, hip, 6); limb(chest, leftHand, 5); limb(chest, rightHand, 5); limb(hip, leftFoot, 6); limb(hip, rightFoot, 6);
+    if (!hasCharacterSprite) {
+      limb(neck, chest, 6); limb(chest, hip, 6); limb(chest, leftHand, 5); limb(chest, rightHand, 5); limb(hip, leftFoot, 6); limb(hip, rightFoot, 6);
+    }
     if (state.tool === 'remote') {
       ctx.fillStyle = '#858585'; ctx.strokeStyle = '#111'; ctx.lineWidth = 2;
       ctx.fillRect(rightHand.x - 5, rightHand.y - 5, 14, 18); ctx.strokeRect(rightHand.x - 5, rightHand.y - 5, 14, 18);
       ctx.fillStyle = '#30a8ff'; ctx.fillRect(rightHand.x - 2, rightHand.y - 2, 8, 7);
     } else if (state.tool === 'pickaxe' || state.tool === 'axe') {
-      ctx.strokeStyle = '#70420e'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(rightHand.x, rightHand.y); ctx.lineTo(rightHand.x + 14, rightHand.y - 19); ctx.stroke();
-      ctx.strokeStyle = '#bcbcbc'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(rightHand.x + 8, rightHand.y - 20); ctx.lineTo(rightHand.x + 23, rightHand.y - 12); ctx.stroke();
+      const slam = state.heldItem === 'voltiteSlammers';
+      const hands = slam ? [leftHand, rightHand] : [rightHand];
+      const headColor = state.heldItem === 'copperPickaxe' ? '#e88942' : state.heldItem === 'ironPickaxe' ? '#bbc5cf' : slam ? '#D1C4E9' : '#bcbcbc';
+      const handleColor = slam ? '#7E57C2' : '#70420e';
+      for (const hand of hands) {
+        ctx.strokeStyle = handleColor; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(hand.x, hand.y); ctx.lineTo(hand.x + (slam && hand === leftHand ? -14 : 14), hand.y - 19); ctx.stroke();
+        ctx.strokeStyle = headColor; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(hand.x + (slam && hand === leftHand ? -8 : 8), hand.y - 20); ctx.lineTo(hand.x + (slam && hand === leftHand ? -23 : 23), hand.y - 12); ctx.stroke();
+      }
     }
-    ctx.beginPath(); ctx.arc(head.x, head.y, p.crouching ? 12 : 14, 0, Math.PI * 2); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 5; ctx.stroke();
+    const headRadius = p.crouching ? 12 : 14;
+    if (!hasCharacterSprite) { ctx.beginPath(); ctx.arc(head.x, head.y, headRadius, 0, Math.PI * 2); ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 5; ctx.stroke(); }
+    const eyeDx = state.pointer.inside ? state.pointer.x - head.x : 0;
+    const eyeDy = state.pointer.inside ? state.pointer.y - head.y : 0;
+    const eyeDistance = Math.hypot(eyeDx, eyeDy) || 1;
+    const eyeShiftX = eyeDx / eyeDistance * 2.5, eyeShiftY = eyeDy / eyeDistance * 2.5;
+    ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      const x = head.x + side * 4 + eyeShiftX, y = head.y - 2 + eyeShiftY;
+      ctx.beginPath(); ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3); ctx.stroke();
+    }
+    if (state.heldItem && itemCount(state.heldItem) > 0 && !['stonePickaxe','ironPickaxe','copperPickaxe','voltiteSlammers','computePickaxe','streakingPickaxe','stoneAxe'].includes(state.heldItem)) {
+      ctx.fillStyle = '#080808'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.fillRect(rightHand.x + 2, rightHand.y - 18, 22, 22); ctx.strokeRect(rightHand.x + 2, rightHand.y - 18, 22, 22);
+      ctx.fillStyle = '#f4ef00'; ctx.font = `bold 12px ${FONT}`; ctx.textAlign = 'center';
+      ctx.fillText(ITEM_GLYPHS[state.heldItem] || '?', rightHand.x + 13, rightHand.y - 3); ctx.textAlign = 'left';
+    }
   }
 
   function drawCompass() {
@@ -2012,7 +2065,7 @@ function drawTerrain() {
       hygrometer: ['Hygrometer', 'Place the hygrometer on the Empty Sea sand rim.'],
       remote: ['Remote display', 'Click a hygrometer or channel to read its measurements.'],
       module: [`Module ${state.moduleToInstall || 'multiplier'}`, 'Click a chute to install the selected multiplier.'],
-      pickaxe: ['Stone Pickaxe', 'Click a nearby stone deposit to mine stone.'],
+      pickaxe: [`${ITEM_NAMES[state.heldItem] || 'Pickaxe'}`, 'Hold the left mouse button on a nearby deposit to mine it.'],
       axe: ['Stone Axe', 'Click a nearby tree to chop wood.'],
       woodPole: ['Wood Pole', 'Click the ground to place a shelter pole. Build four parts.'],
       drill: ['Drill', 'Place a drill on an iron deposit, then drive it with a waterwheel and shafts.'],
@@ -2020,6 +2073,7 @@ function drawTerrain() {
       belt: ['Conveyor Belt', 'Place belts beside machines and point them toward the next machine or belt. Press R to rotate.'],
       shaftLink: ['Mechanical Link', 'Click one machine, then another, to connect them with the selected shaft.'],
       powerLink: ['Electrical Link', 'Click a Voltite-powered Mains Supply, then an Accumulator.'],
+      heldItem: [`${ITEM_NAMES[state.heldItem] || 'Selected item'}`, 'Hold right-click on a compatible machine to feed the held item quickly.'],
       moltenLink: ['Tungsten Connection', 'Click a Furnace, then a Casting Machine, to connect a safe molten-metal feed.'],
       pump: ['Water Pump', 'Click a channel to install a pump and boost its throughput.'],
       compass: ['Compass', 'Follow the compass needle to the central Empty Sea.'],
@@ -2038,233 +2092,404 @@ function drawTerrain() {
   }
 
   const TUTORIAL_STEPS = [
-    ['Explore the shore', 'Move with WASD or the arrow keys. Hold a direction and press Space to jump while moving. The Empty Sea is the large sand-and-water basin nearby.'],
-    ['Gather the basics', 'Select the Stone Pickaxe (hotbar 1), then hold the left mouse button over stone or a mineral deposit. The yellow arrow points to the nearest Stone deposit. The Stone Axe (hotbar 2) gathers wood.'],
-    ['Craft shafts and a Furnace', 'Open Tab and follow the highlighted recipe. Craft a Shaft from 2 Stone, then a Furnace from 8 Stone, 1 Shaft, and 3 Wood.'],
-    ['Place the Furnace', 'Select the Furnace in your hotbar, then click a clear patch of ground.'],
-    ['Load the Furnace', 'Click the Furnace to open it. Put Iron Ore in its input, then let it smelt automatically.'],
-    ['Collect Iron Ingots', 'When smelting finishes, collect the Iron Ingots from the Furnace output.'],
-    ['Craft a Flattener', 'Follow the highlighted recipe: craft an Iron Flattener part from 4 Iron Ingots and 1 Shaft, then the Flattener machine from that part, 2 more Iron Ingots, and 1 Shaft.'],
-    ['Place the Flattener', 'Select the Flattener in your hotbar and click a clear patch of ground.'],
-    ['Press Iron Plates', 'Open the Flattener. Add an Iron Ingot, choose Press Iron Plate, then collect the finished plate. One plate crafts 25 Iron Channels.'],
-    ['Craft Channels', 'Follow the highlighted Iron Channel recipe. Craft enough to cover the previewed route cost. A Crusher can make Concrete Channels from Stone Powder instead.'],
-    ['Build a water route', 'Select Iron Channel, click a spring, then click or drag to the Empty Sea to connect the water source.'],
-    ['Craft a Waterwheel', 'Follow the highlighted recipe to craft a Waterwheel from 2 Shafts, 6 Wood, and 4 Stone.'],
-    ['Place the Waterwheel', 'Select the Waterwheel in your hotbar and place it over one of your flowing channels.'],
-    ['Craft a Drill', 'Follow the highlighted recipes to make 6 Polished Stone, a Drill Bit, then a Drill from the bit, polished stone, and a Shaft.'],
-    ['Place the Drill', 'Select the Drill in your hotbar and place it directly on a mineral deposit.'],
-    ['Power the Drill', 'Select a Shaft from your hotbar. Click the Waterwheel, then the Drill to connect them. The Drill needs flowing water and a mechanical link.'],
-    ['Prepare for weather', 'Craft Wood Poles and place four to build a shelter. Stand close and press E to crouch inside during a storm.']
+    { id: 'move', title: 'Learn to move', copy: 'Move with WASD or the arrow keys. Hold Space to jump, including while you move. Follow the arrow to the nearby tree.', target: 'game' },
+    { id: 'reach-tree', title: 'Walk to a tree', copy: 'Walk close to the tree. You need to be near a resource before you can gather from it.', target: 'tree' },
+    { id: 'gather-wood', title: 'Gather wood', copy: 'Select the Stone Axe, then click the tree. One chop gives you the Wood you need.', target: 'tree', toolItem: 'stoneAxe' },
+    { id: 'reach-stone', title: 'Find a stone deposit', copy: 'Follow the arrow to the nearby Stone deposit.', target: 'stone' },
+    { id: 'gather-stone', title: 'Gather stone', copy: 'Select the Stone Pickaxe and hold the left mouse button on the deposit until you have 16 Stone.', target: 'stone', toolItem: 'stonePickaxe' },
+    { id: 'open-inventory', title: 'Open your inventory', copy: 'Your recipes are in the Inventory. I opened it for you; the highlighted recipe is next.', target: 'recipe', recipes: ['shaft'], inventory: true },
+    { id: 'craft-shaft', title: 'Craft a Shaft', copy: 'Craft one Shaft from 2 Stone. The Furnace recipe needs it.', target: 'recipe', recipes: ['shaft'], inventory: true },
+    { id: 'craft-furnace', title: 'Craft the Furnace', copy: 'Craft a Furnace from 8 Stone, 1 Shaft, and 3 Wood.', target: 'recipe', recipes: ['furnace'], inventory: true },
+    { id: 'place-furnace', title: 'Place the Furnace', copy: 'Close the inventory, select the Furnace from your hotbar, then click the ground to place it.', target: 'place-machine', machine: 'furnace' },
+    { id: 'reach-iron', title: 'Find Iron Ore', copy: 'Follow the arrow to the nearest Iron deposit.', target: 'iron' },
+    { id: 'gather-iron', title: 'Mine Iron Ore', copy: 'Select the Stone Pickaxe and hold the left mouse button on the Iron deposit until you have 22 Iron Ore.', target: 'iron', toolItem: 'stonePickaxe' },
+    { id: 'smelt-iron', title: 'Smelt your Iron', copy: 'Select Iron Ore in the hotbar and right-click the Furnace. Keep loading it, then collect the Iron Ingots until you have 22.', target: 'furnace', input: 'ironOre', output: 'ironIngot', amount: 22 },
+    { id: 'reach-copper', title: 'Find Copper Ore', copy: 'Follow the arrow to the nearest Copper deposit.', target: 'copper' },
+    { id: 'gather-copper', title: 'Mine Copper Ore', copy: '', target: 'copper', toolItem: 'stonePickaxe', amountType: 'copperOre' },
+    { id: 'reach-zinc', title: 'Find Zinc Ore', copy: 'Follow the arrow to the nearest Zinc deposit.', target: 'zinc' },
+    { id: 'gather-zinc', title: 'Mine Zinc Ore', copy: '', target: 'zinc', toolItem: 'stonePickaxe', amountType: 'zincOre' },
+    { id: 'smelt-copper-zinc', title: 'Smelt Copper and Zinc', copy: 'Hold Copper Ore or Zinc Ore and right-click the Furnace. Load both metals, then collect the Ingots. You will need them for Brass.', target: 'furnace', metals: true },
+    { id: 'reclaim-furnace', title: 'Reuse the Furnace', copy: 'The Furnace is empty. Open its panel and pick it up; the Blast Burner recipe uses the Furnace as its base.', target: 'furnace', action: 'remove-machine' },
+    { id: 'craft-shafts', title: 'Make two more Shafts', copy: 'Craft 2 Shafts from 4 Stone. One goes into the Iron Flattener part, and one into the Flattener.', target: 'recipe', recipes: ['shaft'], inventory: true, amount: 2 },
+    { id: 'craft-iron-flattener', title: 'Make the Iron Flattener part', copy: 'Craft the highlighted Iron Flattener component from 4 Iron Ingots and 1 Shaft.', target: 'recipe', recipes: ['ironFlattener'], inventory: true },
+    { id: 'craft-flattener', title: 'Build a Flattener', copy: 'Craft the Flattener from its Iron Flattener part, 2 Iron Ingots, and 1 Shaft.', target: 'recipe', recipes: ['flattener'], inventory: true },
+    { id: 'place-flattener', title: 'Place the Flattener', copy: 'Close the inventory, select the Flattener in your hotbar, then click the ground.', target: 'place-machine', machine: 'flattener' },
+    { id: 'press-iron-plates', title: 'Press Iron Plates', copy: 'Choose Press Iron Plate in the Flattener. Feed Iron Ingots and collect plates until you have 8.', target: 'flattener', machine: 'flattener', machineRecipe: 'press-iron-plate', input: 'ironIngot', output: 'ironPlate', amount: 8 },
+    { id: 'craft-blast-frame', title: 'Make the Blasting Frame', copy: 'Craft the highlighted Blasting Frame from 4 Iron Plates.', target: 'recipe', recipes: ['blastFrame'], inventory: true },
+    { id: 'craft-smokestack', title: 'Make the Smokestack', copy: 'Craft the Smokestack from 3 Iron Plates and 2 Stone.', target: 'recipe', recipes: ['smokestack'], inventory: true },
+    { id: 'press-kiln-parts', title: 'Press Kiln Parts', copy: 'Choose Press Kiln Part in the Flattener. Feed 2 Iron Ingots per part and collect 4 parts.', target: 'flattener', machine: 'flattener', machineRecipe: 'press-kiln-part', input: 'ironIngot', output: 'kilnPart', amount: 4 },
+    { id: 'craft-blast-burner', title: 'Build the Blast Burner', copy: 'Craft it from the Furnace, Blasting Frame, and Smokestack.', target: 'recipe', recipes: ['blastBurner'], inventory: true },
+    { id: 'craft-brass-kiln', title: 'Build the Alloy Kiln', copy: 'The Brass Kiln is your alloy kiln. Craft it from the Blast Burner and 4 Kiln Parts.', target: 'recipe', recipes: ['brassKiln'], inventory: true },
+    { id: 'place-brass-kiln', title: 'Place the Alloy Kiln', copy: 'Select the Brass Kiln in your hotbar and place it on the ground.', target: 'place-machine', machine: 'brassKiln' },
+    { id: 'smelt-brass', title: 'Make Brass', copy: '', target: 'brassKiln', machine: 'brassKiln', machineRecipe: 'smelt-brass', metals: true },
+    { id: 'press-brass-plates', title: 'Press Brass Plates', copy: '', target: 'flattener', machine: 'flattener', machineRecipe: 'press-brass-plate', input: 'brassIngot', output: 'brassPlate', amountType: 'brassPlates' },
+    { id: 'craft-brass-channels', title: 'Make Brass Channels', copy: '', target: 'recipe', recipes: ['brass'], inventory: true },
+    { id: 'connect-water', title: 'Connect the Empty Sea', copy: 'Select Brass Channel. Click the marked spring, then click the Empty Sea. The cost preview on the route shows how many channels it needs.', target: 'water-route', toolItem: 'brass' },
+    { id: 'craft-chute', title: 'Build a Chute', copy: 'Craft a Chute from 1 Iron Plate and 1 Brass Plate. A Chute doubles the flow on its channel.', target: 'recipe', recipes: ['chute'], inventory: true },
+    { id: 'attach-chute', title: 'Boost the channel flow', copy: 'Select Chute, then click the Brass Channel that leads to the Empty Sea.', target: 'channel', toolItem: 'chute' },
+    { id: 'reach-voltite', title: 'Find Voltite', copy: 'Follow the arrow to the nearest Voltite deposit. Mains Supplies must be placed within 240 units of a Voltite deposit.', target: 'voltite' },
+    { id: 'gather-voltite', title: 'Mine Voltite', copy: 'Select the Stone Pickaxe and mine at least 1 Voltite.', target: 'voltite', toolItem: 'stonePickaxe' },
+    { id: 'voltite-department', title: 'Voltite and Accumulators', copy: 'Open the highlighted recipes to see the next department. A Mains Supply beside Voltite powers an Accumulator; place the Accumulator over a channel, then connect it with Mains Cable. A charged Accumulator multiplies that channel’s flow by 10.' , target: 'recipe', recipes: ['mainsSupply', 'accumulator'], inventory: true, final: true }
   ];
+
+  const TUTORIAL_APPROACH_DISTANCE = 145;
+  function tutorialStep() { return TUTORIAL_STEPS[state.tutorial.step] || null; }
+  function nearestTutorialTree() {
+    return state.trees.filter(tree => tree.wood > 0).reduce((best, tree) => !best || worldDistance(state.player, tree) < worldDistance(state.player, best) ? tree : best, null);
+  }
+  function nearestTutorialDeposit(type) {
+    const sources = {
+      stone: state.stoneDeposits,
+      iron: state.ironDeposits,
+      copper: state.specialDeposits?.copper || [],
+      zinc: state.specialDeposits?.zinc || [],
+      voltite: state.specialDeposits?.voltite || []
+    }[type] || [];
+    return sources.filter(deposit => deposit.remaining > 0 && !deposit.drillId)
+      .reduce((best, deposit) => !best || worldDistance(state.player, deposit) < worldDistance(state.player, best) ? deposit : best, null);
+  }
+  function tutorialWaterSource() {
+    return state.sources.reduce((best, source) => !best || worldDistance(state.basin, source) < worldDistance(state.basin, best) ? source : best, null);
+  }
+  function tutorialRequiredChannels() {
+    const source = tutorialWaterSource();
+    const a = source && state.nodes[source.id], b = state.nodes.basin;
+    return a && b ? channelCost(a, b, 'brass') : 1;
+  }
+  function tutorialBrassPlateCount() { return 1 + 2 * Math.ceil(tutorialRequiredChannels() / 50); }
+  function tutorialBrassBatches() { return Math.ceil(tutorialBrassPlateCount() / 3); }
   function tutorialRecipeTargets() {
     if (!state.tutorial.active) return [];
-    switch (state.tutorial.step) {
-      case 2: return itemCount('shaft') > 0 ? ['furnace'] : ['shaft'];
-      case 6: return itemCount('ironFlattener') > 0 ? ['flattener'] : ['ironFlattener'];
-      case 9: return ['iron'];
-      case 11: return ['waterwheel'];
-      case 13:
-        if (itemCount('polishedStone') < 6) return ['polishedStone'];
-        return itemCount('drillBit') > 0 ? ['drill'] : ['drillBit'];
-      case 16: return ['woodPole'];
-      default: return [];
+    return tutorialStep()?.recipes || [];
+  }
+  function tutorialMachine(kind) {
+    return state.industryEngine?.machines.find(machine => machine.kind === kind) || null;
+  }
+  function tutorialTargetItem(step) {
+    if (!step) return null;
+    if (step.toolItem) return step.toolItem;
+    if (step.id === 'smelt-iron') return itemCount('ironOre') > 0 ? 'ironOre' : null;
+    if (step.id === 'smelt-copper-zinc') return itemCount('copperOre') > 0 ? 'copperOre' : itemCount('zincOre') > 0 ? 'zincOre' : null;
+    if (step.id === 'smelt-brass') {
+      const machine = tutorialMachine('brassKiln');
+      if (!machine) return null;
+      const recipe = window.FTSRegistry.machineRecipes['smelt-brass'];
+      return Object.entries(recipe.inputs).find(([id, amount]) => (machine.input[id] || 0) < amount && itemCount(id) > 0)?.[0] || null;
+    }
+    if (step.machineRecipe) {
+      const machine = tutorialMachine(step.machine);
+      const recipe = window.FTSRegistry.machineRecipes[step.machineRecipe];
+      if (!machine || !recipe) return null;
+      return Object.entries(recipe.inputs).find(([id, amount]) => (machine.input[id] || 0) < amount && itemCount(id) > 0)?.[0] || null;
+    }
+    return null;
+  }
+  function tutorialStepComplete(step = tutorialStep()) {
+    if (!step) return false;
+    switch (step.id) {
+      case 'move': return !!state.tutorial.hasMoved;
+      case 'reach-tree': { const target = nearestTutorialTree(); return !!state.tutorial.stepMoved && !!target && worldDistance(state.player, target) <= 50; }
+      case 'gather-wood': return itemCount('wood') >= 3;
+      case 'reach-stone': { const target = nearestTutorialDeposit('stone'); return !!state.tutorial.stepMoved && !!target && worldDistance(state.player, target) <= 70; }
+      case 'gather-stone': return itemCount('stone') >= 16;
+      case 'open-inventory': return state.inventoryOpen;
+      case 'craft-shaft': return itemCount('shaft') >= 1;
+      case 'craft-furnace': return itemCount('furnace') >= 1;
+      case 'place-furnace': return !!tutorialMachine('furnace');
+      case 'reach-iron': { const target = nearestTutorialDeposit('iron'); return !!state.tutorial.stepMoved && !!target && worldDistance(state.player, target) <= TUTORIAL_APPROACH_DISTANCE; }
+      case 'gather-iron': return itemCount('ironOre') >= 22;
+      case 'smelt-iron': return itemCount('ironOre') === 0 && itemCount('ironIngot') >= 22;
+      case 'reach-copper': { const target = nearestTutorialDeposit('copper'); return !!state.tutorial.stepMoved && !!target && worldDistance(state.player, target) <= TUTORIAL_APPROACH_DISTANCE; }
+      case 'gather-copper': return itemCount('copperOre') >= tutorialBrassBatches() * 2;
+      case 'reach-zinc': { const target = nearestTutorialDeposit('zinc'); return !!state.tutorial.stepMoved && !!target && worldDistance(state.player, target) <= TUTORIAL_APPROACH_DISTANCE; }
+      case 'gather-zinc': return itemCount('zincOre') >= tutorialBrassBatches();
+      case 'smelt-copper-zinc': return itemCount('copperOre') === 0 && itemCount('zincOre') === 0
+        && itemCount('copperIngot') >= tutorialBrassBatches() * 2 && itemCount('zincIngot') >= tutorialBrassBatches();
+      case 'reclaim-furnace': return !tutorialMachine('furnace') && itemCount('furnace') >= 1;
+      case 'craft-shafts': return itemCount('shaft') >= 2;
+      case 'craft-iron-flattener': return itemCount('ironFlattener') >= 1;
+      case 'craft-flattener': return itemCount('flattener') >= 1;
+      case 'place-flattener': return !!tutorialMachine('flattener');
+      case 'press-iron-plates': return itemCount('ironPlate') >= 8;
+      case 'craft-blast-frame': return itemCount('blastFrame') >= 1;
+      case 'craft-smokestack': return itemCount('smokestack') >= 1;
+      case 'press-kiln-parts': return itemCount('kilnPart') >= 4;
+      case 'craft-blast-burner': return itemCount('blastBurner') >= 1;
+      case 'craft-brass-kiln': return itemCount('brassKiln') >= 1;
+      case 'place-brass-kiln': return !!tutorialMachine('brassKiln');
+      case 'smelt-brass': return itemCount('brassIngot') >= tutorialBrassPlateCount();
+      case 'press-brass-plates': return itemCount('brassPlate') >= tutorialBrassPlateCount();
+      case 'craft-brass-channels': return itemCount('brass') >= tutorialRequiredChannels();
+      case 'connect-water': return !!tutorialWaterSource() && findSourceRoute(tutorialWaterSource().id).length > 0;
+      case 'craft-chute': return itemCount('chute') >= 1;
+      case 'attach-chute': return state.channels.some(channel => channel.type === 'brass' && channel.chute);
+      case 'reach-voltite': { const target = nearestTutorialDeposit('voltite'); return !!state.tutorial.stepMoved && !!target && worldDistance(state.player, target) <= TUTORIAL_APPROACH_DISTANCE; }
+      case 'gather-voltite': return itemCount('voltite') >= 1;
+      default: return false;
     }
   }
-  function nearestTutorialDeposit() {
-    const candidates = [];
-    if (state.tutorial.step === 1) {
-      for (const deposit of state.stoneDeposits) if (deposit.remaining > 0) candidates.push({ ...deposit, kind: 'Stone' });
-    } else if (state.tutorial.step === 14) {
-      for (const deposit of state.stoneDeposits) if (deposit.remaining > 0 && !deposit.drillId) candidates.push({ ...deposit, kind: 'Stone' });
-      for (const deposit of state.ironDeposits) if (deposit.remaining > 0 && !deposit.drillId) candidates.push({ ...deposit, kind: 'Iron' });
-      for (const [kind, deposits] of Object.entries(state.specialDeposits || {})) {
-        for (const deposit of deposits) if (deposit.remaining > 0 && !deposit.drillId) candidates.push({ ...deposit, kind: kind[0].toUpperCase() + kind.slice(1) });
-      }
-    }
-    if (!candidates.length) {
-      for (const deposit of state.stoneDeposits) if (deposit.remaining > 0) candidates.push({ ...deposit, kind: 'Stone' });
-      for (const deposit of state.ironDeposits) if (deposit.remaining > 0 && !deposit.drillId) candidates.push({ ...deposit, kind: 'Iron' });
-      for (const [kind, deposits] of Object.entries(state.specialDeposits || {})) {
-        for (const deposit of deposits) if (deposit.remaining > 0 && !deposit.drillId) candidates.push({ ...deposit, kind: kind[0].toUpperCase() + kind.slice(1) });
-      }
-    }
-    return candidates.reduce((nearest, candidate) => !nearest || worldDistance(state.player, candidate) < worldDistance(state.player, nearest) ? candidate : nearest, null);
+  function tutorialStepCopy(step = tutorialStep()) {
+    if (!step) return '';
+    if (step.id === 'gather-copper') return `Mine Copper Ore until you have ${tutorialBrassBatches() * 2}. You need 2 Copper Ingots for each Brass batch.`;
+    if (step.id === 'gather-zinc') return `Mine Zinc Ore until you have ${tutorialBrassBatches()}. You need 1 Zinc Ingot for each Brass batch.`;
+    if (step.id === 'smelt-brass') return `Select Smelt Brass. Insert ${tutorialBrassBatches() * 2} Copper Ingots and ${tutorialBrassBatches()} Zinc Ingots, then collect ${tutorialBrassPlateCount()} Brass Ingots.`;
+    if (step.id === 'press-brass-plates') return `Select Press Brass Plate. Feed Brass Ingots and collect ${tutorialBrassPlateCount()} plates: one for the Chute and two for each 50 Brass Channels.`;
+    if (step.id === 'craft-brass-channels') return `Craft Brass Channels from 2 Brass Plates per batch. You need ${tutorialRequiredChannels()} for the marked spring-to-sea route.`;
+    return step.copy;
   }
   function highlightTutorialRecipes() {
     const targets = new Set();
-    const recipeIds = tutorialRecipeTargets();
-    for (const id of recipeIds) {
+    const step = tutorialStep();
+    for (const id of tutorialRecipeTargets()) {
       const button = document.querySelector(`#crafting-recipes [data-craft="${id}"]`);
       const row = button?.closest('.craft-recipe');
       if (row) targets.add(row);
     }
     const industry = document.getElementById('industry-inspector');
-    if (state.tutorial.active && industry && state.tutorial.step === 4 && state.industryEngine?.getMachine(state.industryUI?.currentId)?.kind === 'furnace') {
-      const input = industry.querySelector('[data-machine-input]');
-      if (input) targets.add(input);
-    }
-    const inspectedMachine = state.industryEngine?.getMachine(state.industryUI?.currentId);
-    if (state.tutorial.active && industry && state.tutorial.step === 8 && inspectedMachine?.kind === 'flattener') {
-      if (inspectedMachine.recipeId !== 'press-iron-plate') {
-        const recipe = industry.querySelector('[data-machine-recipe="press-iron-plate"]');
-        if (recipe) targets.add(recipe);
-      } else if ((inspectedMachine.input?.ironIngot || 0) === 0) {
-        const input = industry.querySelector('[data-action="insert"][data-item="ironIngot"]');
-        if (input) targets.add(input);
-      } else if ((inspectedMachine.output?.ironPlate || 0) > 0) {
-        const collect = industry.querySelector('[data-action="take-all"]') || industry.querySelector('[data-action="take"][data-item="ironPlate"]');
-        if (collect) targets.add(collect);
-      } else if ((inspectedMachine.input?.ironIngot || 0) > 0) {
-        const progress = industry.querySelector('.industry-progress');
-        if (progress) targets.add(progress);
+    if (state.tutorial.active && industry && step?.machineRecipe) {
+      const machine = state.industryEngine?.getMachine(state.industryUI?.currentId);
+      if (machine?.kind === step.machine) {
+        if (machine.recipeId !== step.machineRecipe) {
+          const recipe = industry.querySelector(`[data-machine-recipe="${step.machineRecipe}"]`);
+          if (recipe) targets.add(recipe);
+        } else {
+          const item = tutorialTargetItem(step);
+          const input = item && industry.querySelector(`[data-action="insert"][data-item="${item}"]`);
+          if (input) targets.add(input);
+          else if (Object.values(machine.output || {}).some(amount => amount > 0)) {
+            const collect = industry.querySelector('[data-action="take-all"]');
+            if (collect) targets.add(collect);
+          } else if (Object.values(machine.input || {}).some(amount => amount > 0) || machine.progress > 0) {
+            const progress = industry.querySelector('.industry-progress');
+            if (progress) targets.add(progress);
+          }
+        }
       }
+    }
+    if (state.tutorial.active && step?.action === 'remove-machine' && industry) {
+      const remove = industry.querySelector('[data-action="remove"]');
+      if (remove) targets.add(remove);
     }
     document.querySelectorAll('.tutorial-recipe-target').forEach(element => {
       if (!targets.has(element)) element.classList.remove('tutorial-recipe-target');
     });
     targets.forEach(element => element.classList.add('tutorial-recipe-target'));
   }
+  function tutorialMachinePanelTarget(step) {
+    const panel = document.getElementById('industry-inspector');
+    const machine = step?.action === 'remove-machine' ? tutorialMachine(step.machine || 'furnace') : state.industryEngine?.getMachine(state.industryUI?.currentId);
+    if (!panel || !machine) return null;
+    if (step.action === 'remove-machine') return panel.querySelector('[data-action="remove"]');
+    if (step.id === 'smelt-iron' || step.id === 'smelt-copper-zinc') return null;
+    if (step.machineRecipe && machine.kind === step.machine) {
+      if (machine.recipeId !== step.machineRecipe) return panel.querySelector(`[data-machine-recipe="${step.machineRecipe}"]`);
+      const item = tutorialTargetItem(step);
+      if (item) return panel.querySelector(`[data-action="insert"][data-item="${item}"]`);
+      if (Object.values(machine.output || {}).some(amount => amount > 0)) return panel.querySelector('[data-action="take-all"]');
+      if (Object.values(machine.input || {}).some(amount => amount > 0) || machine.progress > 0) return panel.querySelector('.industry-progress');
+    }
+    return null;
+  }
+  function tutorialActionLabel(target, step) {
+    if (target?.id === 'inventory-tab') return 'OPEN INVENTORY';
+    if (target?.id === 'inventory-close') return 'CLOSE INVENTORY';
+    if (target?.matches('.craft-recipe')) return 'CRAFT THIS';
+    if (target?.matches('[data-machine-recipe]')) return 'SELECT RECIPE';
+    if (target?.matches('[data-action="insert"]')) return 'INSERT INGREDIENT';
+    if (target?.matches('[data-action="take-all"], [data-action="take"]')) return 'COLLECT OUTPUT';
+    if (target?.matches('[data-action="remove"]')) return 'PICK UP FURNACE';
+    if (target?.matches('.industry-progress')) return 'WAIT FOR OUTPUT';
+    if (target?.matches('[data-hotbar]')) {
+      const item = state.hotbar[Number(target.dataset.hotbar)];
+      return `SELECT ${ITEM_NAMES[item] || step.toolItem || 'ITEM'}`.toUpperCase();
+    }
+    return 'TRY THIS';
+  }
+  function tutorialWorldTarget(step) {
+    switch (step?.target) {
+      case 'tree': return nearestTutorialTree();
+      case 'stone': case 'iron': case 'copper': case 'zinc': case 'voltite': return nearestTutorialDeposit(step.target);
+      case 'furnace': return tutorialMachine('furnace');
+      case 'flattener': return tutorialMachine('flattener');
+      case 'brassKiln': return tutorialMachine('brassKiln');
+      case 'place-machine': return state.player;
+      case 'channel': {
+        const channel = state.channels.find(candidate => candidate.type === 'brass');
+        const a = channel && state.nodes[channel.a], b = channel && state.nodes[channel.b];
+        return a && b ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : null;
+      }
+      case 'game': return state.player;
+      case 'water-route': {
+        if (state.anchorNodeId) return state.basin;
+        return tutorialWaterSource();
+      }
+      default: return null;
+    }
+  }
   function renderTutorial() {
     const panel = document.getElementById('tutorial-panel');
     if (!panel) return;
-    const step = TUTORIAL_STEPS[state.tutorial.step];
+    const step = tutorialStep();
     panel.hidden = !state.tutorial.active;
     if (!step) return;
     document.getElementById('tutorial-progress').textContent = `FIELD GUIDE · ${state.tutorial.step + 1} / ${TUTORIAL_STEPS.length}`;
-    document.getElementById('tutorial-title').textContent = step[0];
-    document.getElementById('tutorial-copy').textContent = step[1];
+    document.getElementById('tutorial-title').textContent = step.title;
+    document.getElementById('tutorial-copy').textContent = tutorialStepCopy(step);
     document.getElementById('tutorial-back').disabled = state.tutorial.step === 0;
-    document.getElementById('tutorial-next').textContent = state.tutorial.step === TUTORIAL_STEPS.length - 1 ? 'Finish' : 'Next';
+    const next = document.getElementById('tutorial-next');
+    next.textContent = state.tutorial.step === TUTORIAL_STEPS.length - 1 ? 'Finish' : 'Next';
+    next.disabled = state.tutorial.step !== TUTORIAL_STEPS.length - 1 && !tutorialStepComplete(step);
     positionTutorialArrow();
   }
   function positionTutorialArrow() {
     const arrow = document.getElementById('tutorial-arrow');
     const frame = document.getElementById('game-frame');
     if (!arrow || !frame) return;
-    if (!state.tutorial.active) { highlightTutorialRecipes(); arrow.hidden = true; return; }
     highlightTutorialRecipes();
-    const targetIds = ['#game', '#game', '#inventory-tab', '#hotbar-bar', '#game', '#game', '#inventory-tab', '#hotbar-bar', '#game', '#inventory-tab', '#game', '#inventory-tab', '#hotbar-bar', '#inventory-tab', '#hotbar-bar', '#hotbar-bar', '#inventory-tab'];
-    const recipeIds = tutorialRecipeTargets();
-    const selectedItem = state.hotbar[state.selectedHotbar];
-    if ((state.tutorial.step === 3 && selectedItem === 'furnace')
-      || (state.tutorial.step === 7 && selectedItem === 'flattener')
-      || (state.tutorial.step === 12 && selectedItem === 'waterwheel')
-      || (state.tutorial.step === 14 && selectedItem === 'drill')) targetIds[state.tutorial.step] = '#game';
-    if (state.tutorial.step === 15 && state.tool === 'shaftLink') targetIds[15] = '#game';
-    let target = null;
-    if (state.inventoryOpen && recipeIds.length) {
-      target = document.querySelector(`#crafting-recipes [data-craft="${recipeIds[0]}"]`)?.closest('.craft-recipe') || null;
-    }
-    const worldActionSteps = [3, 4, 5, 7, 10, 12, 14, 15];
-    if (!target && state.inventoryOpen && worldActionSteps.includes(state.tutorial.step)) target = document.getElementById('inventory-close');
-    if (!target && state.tutorial.step === 4 && state.industryEngine?.getMachine(state.industryUI?.currentId)?.kind === 'furnace') target = document.querySelector('#industry-inspector [data-machine-input]');
-    if (!target && state.tutorial.step === 5 && state.industryUI?.currentId) target = document.querySelector('#industry-inspector [data-action="take-all"]');
-    if (!target && state.tutorial.step === 8 && state.industryEngine?.getMachine(state.industryUI?.currentId)?.kind === 'flattener') {
-      const machine = state.industryEngine.getMachine(state.industryUI.currentId);
-      if (machine.recipeId !== 'press-iron-plate') target = document.querySelector('#industry-inspector [data-machine-recipe="press-iron-plate"]');
-      else if ((machine.input?.ironIngot || 0) === 0) target = document.querySelector('#industry-inspector [data-action="insert"][data-item="ironIngot"]');
-      else if ((machine.output?.ironPlate || 0) > 0) target = document.querySelector('#industry-inspector [data-action="take-all"], #industry-inspector [data-action="take"][data-item="ironPlate"]');
-      else if ((machine.input?.ironIngot || 0) > 0) target = document.querySelector('#industry-inspector .industry-progress');
-    }
-    if (!target) target = document.querySelector(targetIds[state.tutorial.step]) || document.getElementById('tutorial-panel');
+    if (!state.tutorial.active) { arrow.hidden = true; return; }
+    const step = tutorialStep();
+    if (!step) { arrow.hidden = true; return; }
     const frameRect = frame.getBoundingClientRect();
-    if (!target) return;
-    const arrowGlyph = arrow.querySelector('b');
-    const label = arrow.querySelector('[data-tutorial-arrow-label]');
+    const recipeIds = tutorialRecipeTargets();
+    let domTarget = null, worldTarget = null, labelText = '';
+    if (step.inventory && !state.inventoryOpen) domTarget = document.getElementById('inventory-tab');
+    else if (step.inventory && state.inventoryOpen && recipeIds.length) {
+      domTarget = document.querySelector(`#crafting-recipes [data-craft="${recipeIds[0]}"]`)?.closest('.craft-recipe') || null;
+    } else if (step.target === 'place-machine') {
+      const item = step.machine;
+      if (state.inventoryOpen) domTarget = document.getElementById('inventory-close');
+      else if (state.machineToPlace !== item || state.tool !== 'machine') {
+        const index = state.hotbar.indexOf(item);
+        domTarget = index >= 0 ? document.querySelector(`#hotbar-bar [data-hotbar="${index}"]`) : null;
+      } else worldTarget = state.player;
+    } else if (step.toolItem && state.hotbar[state.selectedHotbar] !== step.toolItem) {
+      const index = state.hotbar.indexOf(step.toolItem);
+      domTarget = index >= 0 ? document.querySelector(`#hotbar-bar [data-hotbar="${index}"]`) : null;
+    } else if (step.action === 'remove-machine' && state.industryUI?.currentId === tutorialMachine(step.machine || 'furnace')?.id) {
+      domTarget = tutorialMachinePanelTarget(step);
+    } else if (step.machineRecipe && state.industryUI?.currentId) {
+      domTarget = tutorialMachinePanelTarget(step);
+      if (!domTarget) worldTarget = tutorialMachine(step.machine);
+    } else if (['smelt-iron','smelt-copper-zinc'].includes(step.id)) {
+      const heldInput = tutorialTargetItem(step);
+      if (heldInput && state.hotbar[state.selectedHotbar] !== heldInput) {
+        const index = state.hotbar.indexOf(heldInput);
+        domTarget = index >= 0 ? document.querySelector(`#hotbar-bar [data-hotbar="${index}"]`) : null;
+      } else worldTarget = tutorialMachine('furnace');
+    } else if (step.id === 'smelt-brass' && state.industryUI?.currentId) {
+      domTarget = tutorialMachinePanelTarget(step);
+      if (!domTarget) {
+        const heldInput = tutorialTargetItem(step);
+        const index = heldInput ? state.hotbar.indexOf(heldInput) : -1;
+        if (heldInput && state.hotbar[state.selectedHotbar] !== heldInput && index >= 0) domTarget = document.querySelector(`#hotbar-bar [data-hotbar="${index}"]`);
+        else worldTarget = tutorialMachine('brassKiln');
+      }
+    } else if (step.action === 'remove-machine') worldTarget = tutorialMachine(step.machine || 'furnace');
+    else if (step.target === 'recipe') {
+      domTarget = state.inventoryOpen ? document.querySelector(`#crafting-recipes [data-craft="${recipeIds[0]}"]`)?.closest('.craft-recipe') : document.getElementById('inventory-tab');
+    } else if (step.target === 'water-route' && state.hotbar[state.selectedHotbar] !== 'brass') {
+      const index = state.hotbar.indexOf('brass');
+      domTarget = index >= 0 ? document.querySelector(`#hotbar-bar [data-hotbar="${index}"]`) : null;
+    } else if (step.target === 'channel' && state.hotbar[state.selectedHotbar] !== 'chute') {
+      const index = state.hotbar.indexOf('chute');
+      domTarget = index >= 0 ? document.querySelector(`#hotbar-bar [data-hotbar="${index}"]`) : null;
+    } else worldTarget = tutorialWorldTarget(step);
+
+    if (domTarget && state.inventoryOpen && ['place-machine','water-route','channel'].includes(step.target)) domTarget = document.getElementById('inventory-close');
+    if (!domTarget && !worldTarget) domTarget = document.getElementById('tutorial-panel');
+    if (domTarget && domTarget.id === 'tutorial-panel') labelText = 'FOLLOW THE GUIDE';
+    else if (domTarget) labelText = tutorialActionLabel(domTarget, step);
+    if (worldTarget) {
+      if (step.target === 'game') labelText = 'MOVE WITH WASD';
+      else if (step.target === 'water-route') labelText = state.anchorNodeId ? 'CONNECT TO EMPTY SEA' : 'START AT SPRING';
+      else if (step.target === 'place-machine') labelText = `PLACE ${ITEM_NAMES[step.machine]?.toUpperCase() || 'MACHINE'}`;
+      else if (step.target === 'channel') labelText = 'ATTACH CHUTE';
+      else if (step.action === 'remove-machine') labelText = 'OPEN FURNACE PANEL';
+      else if (step.target === 'furnace') labelText = ['smelt-iron','smelt-copper-zinc'].includes(step.id) ? 'RIGHT-CLICK FURNACE · LOAD / COLLECT' : 'PICK UP FURNACE';
+      else if (step.target === 'flattener' || step.target === 'brassKiln') labelText = `OPEN ${ITEM_NAMES[step.machine]?.toUpperCase() || 'MACHINE'}`;
+      else if (['tree','stone','iron','copper','zinc','voltite'].includes(step.target)) {
+        const name = step.target.toUpperCase();
+        const verb = step.id.startsWith('gather-') ? (step.target === 'tree' ? 'CHOP' : 'MINE') : 'GO TO';
+        labelText = step.id.startsWith('gather-') ? `${verb} ${name}` : `GO TO ${name} · ${Math.round(worldDistance(state.player, worldTarget))} AWAY`;
+      }
+    }
+    let x, y, rotation = 90;
     arrow.classList.remove('tutorial-arrow-directional');
-    let rotation = 90;
-    let markerX, markerY, labelText = 'TRY THIS';
-    let x, y;
-    if (target.id === 'game') {
+    if (worldTarget) {
       const canvasRect = canvas.getBoundingClientRect();
-      let worldTarget = state.player;
-      let targetHeight = 8;
-      const depositTarget = [1, 14].includes(state.tutorial.step) ? nearestTutorialDeposit() : null;
-      if (depositTarget) { worldTarget = depositTarget; labelText = `GO TO ${depositTarget.kind.toUpperCase()} · ${Math.round(worldDistance(state.player, depositTarget))} AWAY`; }
-      if (state.tutorial.step === 10) {
-        worldTarget = state.anchorNodeId ? state.basin : state.sources[0] || state.player;
-        labelText = state.anchorNodeId ? 'CONNECT TO EMPTY SEA' : 'START AT WATER SOURCE';
-      }
-      if (state.tutorial.step === 12 && state.channels.length) {
-        const channel = state.channels[0], a = state.nodes[channel.a], b = state.nodes[channel.b];
-        if (a && b) worldTarget = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-      }
-      if ([4, 5].includes(state.tutorial.step)) {
-        worldTarget = state.industryEngine?.machines.find(machine => machine.kind === 'furnace') || state.player;
-        targetHeight = 60;
-      }
-      if (state.tutorial.step === 8) {
-        worldTarget = state.industryEngine?.machines.find(machine => machine.kind === 'flattener') || state.player;
-        targetHeight = 50;
-      }
-      if (state.tutorial.step === 15) {
-        const firstEndpoint = state.industryEngine?.getMachine(state.industryLinkStart);
-        const nextKind = firstEndpoint?.kind === 'waterwheel' ? 'drill' : 'waterwheel';
-        worldTarget = state.industryEngine?.machines.find(machine => machine.kind === nextKind) || state.player;
-        targetHeight = 60;
-      }
+      const height = worldTarget === state.player ? state.player.jumpOffset : worldTarget.kind ? 24 : 42;
       const playerPoint = project(state.player.x, terrainHeight(state.player.x, state.player.z) + state.player.jumpOffset, state.player.z);
-      const targetPoint = project(worldTarget.x, terrainHeight(worldTarget.x, worldTarget.z) + (worldTarget === state.player ? state.player.jumpOffset : targetHeight), worldTarget.z);
+      const targetPoint = project(worldTarget.x, terrainHeight(worldTarget.x, worldTarget.z) + height, worldTarget.z);
       const playerX = playerPoint.x / W * canvasRect.width, playerY = playerPoint.y / H * canvasRect.height;
       const targetX = targetPoint.x / W * canvasRect.width, targetY = targetPoint.y / H * canvasRect.height;
       const insetX = Math.min(82, canvasRect.width * 0.24), insetY = 52;
       const maxX = canvasRect.width - insetX, maxY = canvasRect.height - insetY;
       const onScreen = targetX >= insetX && targetX <= maxX && targetY >= insetY && targetY <= maxY;
-      let directionX = targetX - playerX, directionY = targetY - playerY;
-      if (onScreen) {
-        markerX = targetX;
-        markerY = targetY - 28;
-        directionX = 0; directionY = 1;
-      } else {
-        const edgeScaleX = directionX > 0 ? (maxX - playerX) / directionX : directionX < 0 ? (insetX - playerX) / directionX : Infinity;
-        const edgeScaleY = directionY > 0 ? (maxY - playerY) / directionY : directionY < 0 ? (insetY - playerY) / directionY : Infinity;
-        const scale = Math.max(0, Math.min(edgeScaleX, edgeScaleY));
-        markerX = playerX + directionX * scale;
-        markerY = playerY + directionY * scale;
-        if (depositTarget) labelText = `${depositTarget.kind.toUpperCase()} · ${Math.round(worldDistance(state.player, depositTarget))} AWAY`;
-        else if (labelText === 'TRY THIS') labelText = 'TARGET OFFSCREEN';
+      let dx = targetX - playerX, dy = targetY - playerY, markerX, markerY;
+      if (onScreen) { markerX = targetX; markerY = targetY - 28; dx = 0; dy = 1; }
+      else {
+        const sx = dx > 0 ? (maxX - playerX) / dx : dx < 0 ? (insetX - playerX) / dx : Infinity;
+        const sy = dy > 0 ? (maxY - playerY) / dy : dy < 0 ? (insetY - playerY) / dy : Infinity;
+        const scale = Math.max(0, Math.min(sx, sy));
+        markerX = playerX + dx * scale; markerY = playerY + dy * scale;
       }
       x = canvasRect.left - frameRect.left + markerX;
       y = canvasRect.top - frameRect.top + markerY;
-      rotation = Math.atan2(directionY, directionX) * 180 / Math.PI;
+      rotation = Math.atan2(dy, dx) * 180 / Math.PI;
       arrow.classList.add('tutorial-arrow-directional');
-    } else {
-      const rect = target.getBoundingClientRect();
+    } else if (domTarget) {
+      const rect = domTarget.getBoundingClientRect();
       x = rect.left - frameRect.left + rect.width / 2;
       y = rect.top - frameRect.top;
-      labelText = target.id === 'inventory-close' ? 'CLOSE INVENTORY'
-        : target.matches('.craft-recipe') ? 'CRAFT THIS'
-          : target.matches('[data-machine-recipe]') ? 'SELECT RECIPE'
-            : target.matches('[data-machine-input]') ? 'ADD IRON ORE'
-              : target.matches('[data-action="insert"]') ? 'ADD IRON INGOT'
-                : target.matches('[data-action="take-all"], [data-action="take"]') ? 'COLLECT PLATE'
-                  : target.matches('.industry-progress') ? 'WAIT FOR OUTPUT' : 'TRY THIS';
-    }
-    if (arrowGlyph) arrowGlyph.style.transform = `rotate(${rotation}deg)`;
-    if (label) label.textContent = labelText;
+    } else { arrow.hidden = true; return; }
+    const glyph = arrow.querySelector('b'), label = arrow.querySelector('[data-tutorial-arrow-label]');
+    if (glyph) glyph.style.transform = `rotate(${rotation}deg)`;
+    if (label) label.textContent = labelText || 'TRY THIS';
     arrow.hidden = false;
     const markerHalfWidth = Math.max(34, arrow.offsetWidth / 2);
     arrow.style.left = `${clamp(x - markerHalfWidth, 4, frameRect.width - arrow.offsetWidth - 4)}px`;
     arrow.style.top = `${clamp(y - arrow.offsetHeight - 3, 4, frameRect.height - arrow.offsetHeight - 4)}px`;
   }
-  function openTutorial() { state.tutorial.active = true; renderTutorial(); }
+  function enterTutorialStep() {
+    state.tutorial.stepMoved = false;
+    const step = tutorialStep();
+    if (step?.inventory && !state.inventoryOpen) toggleInventory(true);
+    else if (step && !step.inventory && state.inventoryOpen) toggleInventory(false);
+    renderTutorial();
+  }
+  function openTutorial() {
+    state.tutorial.active = true;
+    enterTutorialStep();
+    tutorialCheckProgress();
+  }
   function closeTutorial() { state.tutorial.active = false; renderTutorial(); }
   function tutorialReact(action) {
-    const expected = {
-      move: 0, gather: 1, furnaceCrafted: 2, furnacePlaced: 3,
-      furnaceLoaded: 4, furnaceCollected: 5, flattenerCrafted: 6,
-      flattenerPlaced: 7, plateCollected: 8,
-      channelsCrafted: 9, channelsPlaced: 10, waterwheelCrafted: 11,
-      waterwheelPlaced: 12, drillCrafted: 13, drillPlaced: 14,
-      drillConnected: 15, shelterBuilt: 16
-    }[action];
-    if (state.tutorial.active && state.tutorial.step === expected) advanceTutorial(1);
+    if (!state.tutorial.active) return;
+    if (action === 'move') {
+      state.tutorial.hasMoved = true;
+      if (tutorialStep()?.id.startsWith('reach-')) state.tutorial.stepMoved = true;
+    }
+    if (tutorialStepComplete()) tutorialCheckProgress();
   }
-  function advanceTutorial(direction) {
+  function tutorialCheckProgress() {
+    if (!state.tutorial.active) return;
+    let advances = 0;
+    while (advances < 4) {
+      const step = tutorialStep();
+      if (!step || step.final || !tutorialStepComplete(step)) break;
+      advanceTutorial(1, true);
+      advances++;
+    }
+    renderTutorial();
+  }
+  function advanceTutorial(direction, force = false) {
+    const step = tutorialStep();
+    if (direction > 0 && !force && state.tutorial.step < TUTORIAL_STEPS.length - 1 && !tutorialStepComplete(step)) return;
     const next = state.tutorial.step + direction;
     if (next >= TUTORIAL_STEPS.length) { closeTutorial(); return; }
+    if (direction > 0 && step?.id.startsWith('gather-')) state.pointer.mining = false;
     state.tutorial.step = clamp(next, 0, TUTORIAL_STEPS.length - 1);
-    renderTutorial();
+    enterTutorialStep();
   }
 
   function closeInspection() {
@@ -2286,6 +2511,7 @@ function drawTerrain() {
     state.inventory.chute--;
     state.selectedChannelId = channel.id;
     showToast('Chute attached. Hold a Remote Display and click it to inspect its slots.');
+    tutorialReact('chutePlaced');
     updateUI(true);
   }
 
@@ -2335,8 +2561,11 @@ function drawTerrain() {
   function channelMultipliers(channel) {
     let water = channel.pump ? 2 : 1, stress = channel.pump ? 1.5 : 1;
     if (state.industryEngine) water *= state.industryEngine.channelMultiplier(channel.id);
-    if (channel.chute) for (const id of channel.chute.slots) {
-      if (id && MODULE_TYPES[id]) { water *= MODULE_TYPES[id].water; stress *= MODULE_TYPES[id].stress; }
+    if (channel.chute) {
+      water *= 2; stress *= 1.5;
+      for (const id of channel.chute.slots) {
+        if (id && MODULE_TYPES[id]) { water *= MODULE_TYPES[id].water; stress *= MODULE_TYPES[id].stress; }
+      }
     }
     return { water, stress };
   }
@@ -2690,17 +2919,40 @@ function drawTerrain() {
     return best;
   }
 
+  function pickaxeMineDelay(deposit, elapsed = 0) {
+    const id = state.heldItem;
+    let delay = id === 'ironPickaxe' ? 0.42
+      : id === 'copperPickaxe' ? 1.5 - Math.min(1, elapsed / 10)
+      : id === 'voltiteSlammers' ? 0.1 - elapsed * 0.1 : 0.5;
+    if (id === 'computePickaxe' && state.miningMemory.computeDepositId === deposit.id) delay *= 0.5;
+    if (id === 'streakingPickaxe' && state.miningMemory.streakDepositId === deposit.id) {
+      delay *= Math.pow(0.85, state.miningMemory.streakCount);
+    }
+    if (deposit.drillId) delay = Math.min(delay, 0.25);
+    return id === 'voltiteSlammers' ? Math.max(0, delay) : Math.max(0.05, delay);
+  }
+
   function mineStone(mx, my) {
-    // The Stone Pickaxe can extract every mineral deposit. Trees remain the Axe's job.
     const hit = findAnyMineableDepositHit(mx, my);
     if (!hit) { showToast('Click a stone or mineral deposit.'); return; }
     const { type, item, deposit } = hit;
     if (worldDistance(state.player, deposit) > 165) { showToast('Move closer to the deposit.'); return; }
+    const tier = deposit.oreTier ?? deposit.resourceTier ?? 1;
+    const tierLimit = state.heldItem === 'ironPickaxe' ? 2 : state.heldItem === 'voltiteSlammers' ? 4 : 1;
+    if (tier > tierLimit) { showToast(`${ITEM_NAMES[state.heldItem] || 'This pickaxe'} can only mine Tier ${tierLimit} deposits.`); return; }
     const yieldPerSwing = type === 'stone' ? 4 : type === 'voltite' ? 1 : 2;
     const mined = Math.min(yieldPerSwing, deposit.remaining);
     // Do not consume deposit stock if the 36 inventory slots cannot accept the item.
     if (!giveItem(item, mined)) { showToast('Inventory full · make room before mining more.'); return; }
     deposit.remaining -= mined;
+    state.pointer.mineTargetId = deposit.id;
+    if (state.heldItem === 'copperPickaxe') state.pointer.mineElapsed = Math.max(0, state.pointer.mineElapsed || 0);
+    if (state.heldItem === 'computePickaxe') state.miningMemory.computeDepositId = deposit.id;
+    if (state.heldItem === 'streakingPickaxe') {
+      if (state.miningMemory.streakDepositId === deposit.id) state.miningMemory.streakCount++;
+      else { state.miningMemory.streakDepositId = deposit.id; state.miningMemory.streakCount = 1; }
+    }
+    state.pointer.mineTimer = pickaxeMineDelay(deposit, state.pointer.mineElapsed || 0);
     playSoundEffect('mine');
     tutorialReact('gather');
     const remaining = deposit.remaining;
@@ -2718,10 +2970,18 @@ function drawTerrain() {
     if (state.tool !== 'pickaxe') { pointer.mining = false; return; }
     const hit = findAnyMineableDepositHit(pointer.x, pointer.y);
     if (!hit) { pointer.mining = false; return; }
+    const tierLimit = state.heldItem === 'ironPickaxe' ? 2 : state.heldItem === 'voltiteSlammers' ? 4 : 1;
+    if ((hit.deposit.oreTier ?? hit.deposit.resourceTier ?? 1) > tierLimit) { pointer.mining = false; return; }
+    if (pointer.mineTargetId !== hit.deposit.id) {
+      pointer.mineTargetId = hit.deposit.id;
+      pointer.mineElapsed = 0;
+      pointer.mineTimer = pickaxeMineDelay(hit.deposit, 0);
+    }
+    pointer.mineElapsed = (pointer.mineElapsed || 0) + dt;
     pointer.mineTimer -= dt;
     if (pointer.mineTimer <= 0) {
       mineStone(pointer.x, pointer.y);
-      pointer.mineTimer = hit.deposit.drillId ? 0.25 : 0.5;
+      pointer.mineTimer = pickaxeMineDelay(hit.deposit, pointer.mineElapsed || 0);
     }
   }
 
@@ -2818,7 +3078,8 @@ function drawTerrain() {
       } else {
         weather.phase = 'clear';
         weather.timeLeft = WEATHER_TUNING.postStormClearMin + Math.random() * (WEATHER_TUNING.postStormClearMax - WEATHER_TUNING.postStormClearMin);
-        showToast('The storm has passed. A long clear spell is expected.');
+        const newLocal = 'The storm has passed. A long clear spell is expected.';
+        showToast(newLocal);
       }
     }
     const player = state.player;
@@ -2861,30 +3122,14 @@ function drawTerrain() {
     if (event.button === 2) {
       const rect = canvas.getBoundingClientRect();
       const mx = (event.clientX - rect.left) * W / rect.width, my = (event.clientY - rect.top) * H / rect.height;
-      const machine = findMachineScreenHit(mx, my);
-      if (!machine) return;
-      const itemId = state.heldItem;
-      if (!itemId || itemCount(itemId) <= 0) { showToast('Select a compatible part in your hotbar first.'); return; }
-      let inserted = false;
-      if (machine.kind === 'accumulator' && itemId === 'battery') inserted = !!state.industryEngine?.insertBattery(machine.id).ok;
-      else if (machine.kind === 'castingMachine' && ['castIron','castBrass','castCopper','castTransformer'].includes(itemId)) inserted = !!state.industryEngine?.installCast(machine.id, itemId).ok;
-      else {
-        const acceptedByFurnace = machine.kind === 'furnace' && ['stone','sand','ironOre','copperOre','zincOre','ironIngot','copperIngot','brassIngot'].includes(itemId);
-        const recipe = window.FTSRegistry.machineRecipes[machine.recipeId];
-        const acceptedByRecipe = !!recipe && Object.prototype.hasOwnProperty.call(recipe.inputs || {}, itemId);
-        if (acceptedByFurnace || acceptedByRecipe) inserted = !!state.industryEngine?.insert(machine.id, itemId, 1);
-      }
-      if (inserted) {
-        if (machine.kind === 'furnace' && itemId === 'ironOre') tutorialReact('furnaceLoaded');
-        showToast(`Inserted 1 ${ITEM_NAMES[itemId] || itemId}.`); updateHotbar(); renderInventoryIfOpen(); state.industryUI?.open(machine.id);
-      }
-      else showToast('That part is not an input for this machine or its selected recipe.');
+      state.pointer = { ...state.pointer, x: mx, y: my, inside: true, rightDown: true, rightTimer: 0 };
+      insertHeldItemAtPointer(true);
       return;
     }
     const rect = canvas.getBoundingClientRect();
     const mx = (event.clientX - rect.left) * W / rect.width;
     const my = (event.clientY - rect.top) * H / rect.height;
-    state.pointer = { ...state.pointer, x: mx, y: my, inside: true, down: true, mining: false, mineTimer: 0.5 };
+    state.pointer = { ...state.pointer, x: mx, y: my, inside: true, down: true, mining: false, mineTimer: 0.5, mineTargetId: null, mineElapsed: 0 };
 
     if (state.tool === 'machine') {
       const world = screenToWorld(mx, my);
@@ -2904,6 +3149,7 @@ function drawTerrain() {
         if (result.machine.kind === 'flattener') tutorialReact('flattenerPlaced');
         if (result.machine.kind === 'waterwheel') tutorialReact('waterwheelPlaced');
         if (result.machine.kind === 'drill') tutorialReact('drillPlaced');
+        if (itemCount(result.machine.kind) <= 0) setTool('select');
         renderInventoryIfOpen(); updateHotbar();
       } else if (result?.reason) showToast(result.reason);
       return;
@@ -2955,6 +3201,7 @@ function drawTerrain() {
             `${amount} ${ITEM_NAMES[id] || window.FTSRegistry.items[id]?.name || id}`).join(', ');
           showToast(`Collected ${summary}.${collected.blocked ? ' Inventory full; some items remain.' : ''}`);
           updateUI(true); updateHotbar(); renderInventoryIfOpen();
+          tutorialCheckProgress();
           return;
         }
         if (collected?.blocked) {
@@ -3006,11 +3253,47 @@ function drawTerrain() {
     }
   }
 
+  function insertHeldItemAtPointer(feedback = false) {
+    const machine = findMachineScreenHit(state.pointer.x, state.pointer.y);
+    const itemId = state.heldItem;
+    if (!machine || !itemId || itemCount(itemId) <= 0) return false;
+    let inserted = false;
+    if (machine.kind === 'accumulator' && itemId === 'battery') inserted = !!state.industryEngine?.insertBattery(machine.id).ok;
+    else if (machine.kind === 'castingMachine' && ['castIron','castBrass','castCopper','castTransformer'].includes(itemId)) inserted = !!state.industryEngine?.installCast(machine.id, itemId).ok;
+    else {
+      const acceptedByFurnace = machine.kind === 'furnace' && ['stone','sand','ironOre','copperOre','zincOre','ironIngot','copperIngot','brassIngot'].includes(itemId);
+      const recipe = window.FTSRegistry.machineRecipes[machine.recipeId];
+      const acceptedByRecipe = !!recipe && Object.prototype.hasOwnProperty.call(recipe.inputs || {}, itemId);
+      if (acceptedByFurnace || acceptedByRecipe) {
+        inserted = !!state.industryEngine?.insert(machine.id, itemId, 1);
+        if (inserted && acceptedByFurnace) machine._uiInput = itemId;
+      }
+    }
+    if (!inserted) return false;
+    if (machine.kind === 'furnace' && itemId === 'ironOre') tutorialReact('furnaceLoaded');
+    if (feedback) showToast(`Inserted 1 ${ITEM_NAMES[itemId] || itemId}.`);
+    updateHotbar(); renderInventoryIfOpen();
+    if (state.industryUI?.currentId !== machine.id) state.industryUI?.open(machine.id);
+    return true;
+  }
+
+  function updateHeldMachineInput(dt) {
+    if (!state.pointer.rightDown || state.inventoryOpen) return;
+    const machine = findMachineScreenHit(state.pointer.x, state.pointer.y);
+    if (machine?.kind === 'castingMachine' && ['castIron','castBrass','castCopper','castTransformer'].includes(state.heldItem)) return;
+    state.pointer.rightTimer -= dt;
+    if (state.pointer.rightTimer <= 0) {
+      insertHeldItemAtPointer(false);
+      state.pointer.rightTimer = 0.055;
+    }
+  }
+
   function handleCanvasUp(event) {
     const rect = canvas.getBoundingClientRect();
     const mx = (event.clientX - rect.left) * W / rect.width;
     const my = (event.clientY - rect.top) * H / rect.height;
-    state.pointer = { ...state.pointer, x: mx, y: my, inside: true, down: false, mining: false };
+    state.pointer = { ...state.pointer, x: mx, y: my, inside: true, down: false, rightDown: false, mining: false, mineTargetId: null, mineElapsed: 0 };
+    if (event.button === 2) return;
     if (state.inventoryOpen) return;
     if (state.tool === 'channel' && state.anchorNodeId) {
       const candidate = findChannelEndpointCandidate(mx, my);
@@ -3045,7 +3328,7 @@ function drawTerrain() {
       ...state.pointer,
       x: (event.clientX - rect.left) * W / rect.width,
       y: (event.clientY - rect.top) * H / rect.height,
-      inside: true, down: state.pointer.down
+      inside: true, down: state.pointer.down, rightDown: state.pointer.rightDown
     };
   }
 
@@ -3149,6 +3432,7 @@ function drawTerrain() {
   function update(dt) {
     if (dt <= 0) return;
     updateHeldMining(dt);
+    updateHeldMachineInput(dt);
     updatePlayer(dt);
     updateSimulation(dt);
     updateWeather(dt);
@@ -3162,7 +3446,7 @@ function drawTerrain() {
       state.uiTimer = 0;
       updateUI(false);
       if (state.industryUI?.currentId) state.industryUI.render();
-      if (state.tutorial.active) positionTutorialArrow();
+      if (state.tutorial.active) { tutorialCheckProgress(); positionTutorialArrow(); }
     }
   }
 
@@ -3189,6 +3473,7 @@ function drawTerrain() {
         updateHotbar(); renderInventoryIfOpen();
         const machine = state.industryEngine?.getMachine(state.industryUI?.currentId);
         if (machine?.kind === 'furnace' && (machine.input?.ironOre || 0) > 0) tutorialReact('furnaceLoaded');
+        else tutorialCheckProgress();
       },
       terrainHeight: (x, z) => terrainHeight(x, z),
       getChannelFlow: channelId => state.channels.find(channel => channel.id === channelId)?.currentFlow || 0,
@@ -3328,7 +3613,7 @@ function drawTerrain() {
   canvas.addEventListener('pointerup', event => { event.preventDefault(); handleCanvasUp(event); });
   canvas.addEventListener('pointercancel', event => { handleCanvasUp(event); });
   canvas.addEventListener('pointermove', handlePointerMove);
-  canvas.addEventListener('pointerleave', () => { state.pointer.inside = false; state.pointer.down = false; state.pointer.mining = false; });
+  canvas.addEventListener('pointerleave', () => { state.pointer.inside = false; state.pointer.down = false; state.pointer.rightDown = false; state.pointer.mining = false; state.pointer.mineTargetId = null; state.pointer.mineElapsed = 0; });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
 
 window.addEventListener('wheel', event => {
