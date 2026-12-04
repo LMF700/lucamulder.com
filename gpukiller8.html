@@ -1,6 +1,6 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GPUkiller 7</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07113c}canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}canvas.dragging{cursor:grabbing}</style></head><body><canvas id="gl"></canvas><script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GPUKiller 8</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07113c}canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}canvas.dragging{cursor:grabbing}</style></head><body><canvas id="gl"></canvas><script>
 const c=document.querySelector('#gl'),g=c.getContext('webgl',{alpha:false,antialias:false,powerPreference:'high-performance'});
-if(!g){document.body.textContent='WebGL unavailable. It is done. You cannot do anything here so uh yeah thats kinda bad';}else{
+if(!g){document.body.textContent='WebGL unavailable';}else{
 const vs=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
 const fs=`precision highp float;uniform vec2 res;uniform float tm,sd,zm,palId;uniform vec2 off;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7))+sd*91.7)*43758.5453);}
@@ -8,20 +8,19 @@ float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h
 float fb(vec2 p){float v=0.,a=.55;for(int i=0;i<5;i++){v+=n(p)*a;p*=2.03;a*=.5;}return v/.96875;}
 vec3 palette(float x){
  vec3 a[8];
- // Palette 0: The GPU Killer - Classic wrecker of software
- if(palId>2.5&&palId<3.5){
- a[0]=vec3(.02,.06,.40);a[1]=vec3(.08,.31,.88);a[2]=vec3(.40,.81,1.);a[3]=vec3(.82,.95,1.);
- a[4]=vec3(.78,.56,.91);a[5]=vec3(1.,.20,.57);a[6]=vec3(1.,.42,.19);a[7]=vec3(1.,.80,.38);
- } else if(palId<.5){ // Doppler'd: dark green / olive / burnt orange / deep red / violet dominate
- a[0]=vec3(.005,.20,.015);a[1]=vec3(.01,.34,.015);a[2]=vec3(.28,.25,.005);a[3]=vec3(.48,.16,.005);
- a[4]=vec3(.48,.025,.012);a[5]=vec3(.30,.005,.12);a[6]=vec3(.78,.015,.025);a[7]=vec3(.65,.0,.91);
- } else if(palId<1.5){ // Electromagnetic: deep teal / slate / red dominate
+ if(palId<.5){ // Grayscale: light gray through white only
+ a[7]=vec3(.62);a[6]=vec3(.68);a[5]=vec3(.73);a[4]=vec3(.79);
+ a[3]=vec3(.84);a[2]=vec3(.89);a[1]=vec3(.95);a[0]=vec3(1.0);
+ }else if(palId<1.5){ // Electromagnetic, dark tones dominate
  a[0]=vec3(.005,.18,.17);a[1]=vec3(.0,.30,.28);a[2]=vec3(.035,.12,.15);a[3]=vec3(.20,.23,.24);
  a[4]=vec3(.30,.015,.025);a[5]=vec3(.42,.025,.04);a[6]=vec3(.0,.83,.76);a[7]=vec3(1.,.48,.49);
- } else if(palId<2.5){ // Plasmatic — flipped, with dark violet tones dominant
+ }else if(palId<2.5){ // Plasmatic, flipped and dark violet dominant
  a[0]=vec3(1.,1.,.94);a[1]=vec3(1.,.94,.48);a[2]=vec3(.72,.58,.32);a[3]=vec3(.36,.24,.49);
  a[4]=vec3(.20,.13,.34);a[5]=vec3(.14,.075,.27);a[6]=vec3(.27,.16,.48);a[7]=vec3(.40,.28,.66);
- } else { // Fire: deep reds / burnt orange / midnight blue dominate
+ }else if(palId<3.5){ // Original, preserved
+ a[0]=vec3(.02,.06,.40);a[1]=vec3(.08,.31,.88);a[2]=vec3(.40,.81,1.);a[3]=vec3(.82,.95,1.);
+ a[4]=vec3(.78,.56,.91);a[5]=vec3(1.,.20,.57);a[6]=vec3(1.,.42,.19);a[7]=vec3(1.,.80,.38);
+ }else{ // Fire, dark tones dominate
  a[0]=vec3(.28,.003,.008);a[1]=vec3(.48,.018,.004);a[2]=vec3(.48,.12,.005);a[3]=vec3(.32,.08,.008);
  a[4]=vec3(.20,.025,.018);a[5]=vec3(.015,.10,.27);a[6]=vec3(1.,.49,.0);a[7]=vec3(1.,1.,1.);
  }

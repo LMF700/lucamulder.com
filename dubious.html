@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Totally Normal Website</title>
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background-color: #ffffff;
+      cursor: pointer;
+      user-select: none;
+    }
+    h1 {
+      font-family: Verdana, Geneva, sans-serif;
+      font-weight: bold;
+      color: #555599;
+      font-size: 28px;
+      text-align: center;
+      padding: 20px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>I am a totally normal website</h1>
+
+  <script>
+    document.addEventListener('click', () => {
+      const width = 360;
+      const height = 220;
+      const startX = Math.floor((screen.availWidth - width) / 2);
+      const startY = Math.floor((screen.availHeight - height) / 2);
+
+      // Build the popup HTML as a standalone Blob so window.moveTo() is permitted
+      const popupHTML = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="UTF-8">
+          <title>Dubious Website</title>
+          <style>
+            body {
+              margin: 0;
+              height: 100vh;
+              display: flex;
+              justify-content: center;
+              align-items: center;
+              background: #ffffff;
+              overflow: hidden;
+              user-select: none;
+            }
+            p {
+              font-family: Verdana, Geneva, sans-serif;
+              font-weight: bold;
+              color: #555599;
+              font-size: 18px;
+              text-align: center;
+              padding: 15px;
+            }
+          </style>
+        </head>
+        <body>
+          <p>I am a dubious website</p>
+          <script>
+            // Wait briefly for the OS window manager to finish placing the popup
+            setTimeout(() => {
+              let x = window.screenX;
+              let y = window.screenY;
+              let vx = (Math.random() > 0.5 ? 1 : -1) * 4;
+              let vy = (Math.random() > 0.5 ? 1 : -1) * 4;
+              const acceleration = 1.002;
+              const maxSpeed = 40;
+
+              setInterval(() => {
+                if (Math.abs(vx) < maxSpeed) vx *= acceleration;
+                if (Math.abs(vy) < maxSpeed) vy *= acceleration;
+
+                x += vx;
+                y += vy;
+
+                // Account for multi-monitor setups using screen.availLeft / availTop
+                const minX = screen.availLeft || 0;
+                const minY = screen.availTop || 0;
+                const maxX = minX + screen.availWidth - window.outerWidth;
+                const maxY = minY + screen.availHeight - window.outerHeight;
+
+                if (x <= minX) {
+                  x = minX;
+                  vx = Math.abs(vx);
+                } else if (x >= maxX) {
+                  x = maxX;
+                  vx = -Math.abs(vx);
+                }
+
+                if (y <= minY) {
+                  y = minY;
+                  vy = Math.abs(vy);
+                } else if (y >= maxY) {
+                  y = maxY;
+                  vy = -Math.abs(vy);
+                }
+
+                window.moveTo(Math.round(x), Math.round(y));
+              }, 16);
+            }, 100);
+          <\/script>
+        </body>
+        </html>
+      `;
+
+      const blob = new Blob([popupHTML], { type: 'text/html' });
+      const blobUrl = URL.createObjectURL(blob);
+
+      // Must specify 'popup=yes' along with dimensions so modern browsers don't open it as a tab
+      const popup = window.open(
+        blobUrl,
+        '_blank',
+        `popup=yes,width=${width},height=${height},left=${startX},top=${startY}`
+      );
+
+      if (!popup) {
+        alert('Popup blocked! Please allow popups for this site.');
+        return;
+      }
+
+      // Attempt to close the original window
+      window.open('', '_self', '');
+      window.close();
+
+      // Fallback if browser blocks self-closing a user-opened tab
+      document.body.innerHTML = '';
+      document.body.style.cursor = 'default';
+    }, { once: true });
+  </script>
+</body>
+</html>
