@@ -1,14 +1,36 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>School Simulator</title>
-<link rel="stylesheet" href="style.css"></head><body>
-<canvas id="c"></canvas>
-<div id="hud">
- <div class="r"><b>kg</b><i><u id="b0"></u></i><span id="v0"></span></div>
- <div class="r"><b><svg viewBox="0 0 20 20"><path d="M6 2c4 0 3 4 6 5s5 3 3 7-6 4-9 3-5-3-4-7S3 4 6 2z"/></svg></b><i><u id="b1"></u></i><span id="v1"></span></div>
- <div class="r"><b>Z</b><i><u id="b2"></u></i><span id="v2"></span></div>
- <div class="r"><b>🧠</b><i><u id="b3"></u></i><span id="v3"></span></div>
-<div id="hand"></div></div>
-<div id="watch" hidden></div><div id="toast"></div><div id="prompt"></div><div id="panel" hidden></div>
-<div id="help">WASD / arrows: walk, E: interact, Tab: backpack, 1: watch, click: use held item. Affiliated with College Den Hulster. Room positions are inaccurate.</div>
-<script src="game.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <title>School Simulator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="c" aria-label="School map and player view"></canvas>
+  <section id="hud" aria-label="School day status">
+    <header class="brand"><span class="brand-mark">CDH</span><span><strong>School day</strong><small>Student status</small></span></header>
+    <div id="day-clock"><strong id="clockTime">08:20</strong><span id="clockState">Getting ready</span></div>
+    <div class="r"><b>Bag</b><i><u id="b0"></u></i><span id="v0"></span></div>
+    <div class="r"><b>Food</b><i><u id="b1"></u></i><span id="v1"></span></div>
+    <div class="r"><b>Energy</b><i><u id="b2"></u></i><span id="v2"></span></div>
+    <div class="r"><b>Focus</b><i><u id="b3"></u></i><span id="v3"></span></div>
+    <div id="objective"></div>
+    <button id="tutorial-open">How to play</button>
+    <button id="davinci-info">About Da Vinci</button>
+    <div id="hand"></div>
+  </section>
+  <aside id="mapbox" aria-label="Floor map"><div><strong id="map-floor">Floor 0</strong><span>YOU ARE HERE</span></div><canvas id="minimap" width="240" height="132"></canvas></aside>
+  <div id="watch" hidden></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="prompt" aria-live="polite"></div>
+  <div id="panel" role="dialog" aria-modal="true" aria-label="School simulator panel" hidden></div>
+  <div id="touch-controls" aria-label="Touch controls">
+    <div class="dpad"><button data-key="w" aria-label="Move up">▲</button><button data-key="a" aria-label="Move left">◀</button><button data-key="s" aria-label="Move down">▼</button><button data-key="d" aria-label="Move right">▶</button></div>
+    <button id="touch-action">Use</button>
+  </div>
+  <div id="help">Move: <b>WASD</b> or <b>arrows</b> <span>Interact: <b>E</b></span><span>Backpack: <b>Tab</b></span><span>Watch: <b>1</b></span><span>Stairs: <b>Q</b> to go down</span></div>
+  <script src="game.js"></script>
+</body>
+</html>

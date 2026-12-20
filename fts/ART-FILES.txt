@@ -1,6 +1,4 @@
-Missing visual assets referenced by the game. Keep the current crisp pixel-art style,
-transparent backgrounds for sprites, and consistent top-left lighting.
-
+I still have to do all this shit
 [assets/characters/]
   stickman.png                  Idle/player base sprite
   stickman-walking.png          Walking cycle sheet or animated frames

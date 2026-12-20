@@ -135,7 +135,7 @@ function selectFolder(folderId) {
     } else {
         showEmptyState(
             getFolder(selectedFolderId)?.name || "Folder selected.",
-            "This folder is selected. Create a note to add it here."
+            "Create a note to add it here."
         );
     }
 
@@ -172,7 +172,7 @@ function createFolder(parentId = selectedFolderId) {
     saveFolders();
 
     document.dispatchEvent(new CustomEvent("twonote:clear"));
-    showEmptyState(folder.name, "This folder is selected. Create a note to add it here.");
+    showEmptyState(folder.name, "Create a note to add it here.");
 
     renamingFolderId = String(folder.id);
     refreshNoteList();
@@ -442,7 +442,7 @@ document.getElementById("delete").onclick = function () {
         selectedFolderId == null ? "No note has been selected." : (getFolder(selectedFolderId)?.name || "Folder selected."),
         selectedFolderId == null
             ? "Select a note from the sidebar or create a new one."
-            : "This folder is selected. Create a note to add it here."
+            : "Create a note to add it here."
     );
 
     refreshNoteList();

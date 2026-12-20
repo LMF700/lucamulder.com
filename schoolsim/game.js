@@ -1,17 +1,17 @@
 'use strict';
 /* School Simulator – independent, unofficial College Den Hulster preview.
    The map is data-driven. st: plan = from the supplied Floor Zero plan, tbc = needs confirmation, fiction = prototype filler. */
-const CFG={speed:190,limit:10,minPerSec:.4,start:500,world:{w:2860,h:1500}};
-const STATUS={plan:'Incorrect.',tbc:'Incorrect.',fiction:'prototype content'};
+const CFG={speed:190,limit:10,minPerSec:.58,start:480,world:{w:2860,h:1500}};
+const STATUS={plan:'from the reference plan',tbc:'approximate placement',fiction:'prototype room'};
 
 /* ---------- MAP DATA (edit here, not in the renderer) ---------- */
 const R0=[
  {name:'Aula',t:'c',cx:330,cy:700,r:260,col:'#22c55e',st:'plan'},
  {name:'Canteen',x:70,y:1000,w:520,h:330,col:'#22c55e',st:'plan'},
- {code:'D0.08',name:'Music',x:780,y:330,w:240,h:250,col:'#14b8a6',st:'plan'},
- {code:'E0.36',name:'Engineering',x:1250,y:400,w:400,h:340,col:'#3b82f6',st:'plan'},
- {code:'E0.12',name:'Physics',x:1900,y:440,w:300,h:300,col:'#f97316',st:'plan'},
- {code:'F0.118',name:'Art & Design',x:2470,y:560,w:320,h:520,col:'#a855f7',st:'plan'},
+ {code:'D0.08',name:'Music',x:780,y:330,w:240,h:250,col:'#14b8a6',st:'plan',wb:336},
+ {code:'E0.36',name:'Engineering',x:1250,y:400,w:400,h:340,col:'#3b82f6',st:'plan',wb:406},
+ {code:'E0.12',name:'Physics',x:1900,y:440,w:300,h:300,col:'#f97316',st:'plan',wb:446},
+ {code:'F0.118',name:'Art & Design',x:2470,y:560,w:320,h:520,col:'#a855f7',st:'plan',wb:1066},
  {name:'Locker room',x:900,y:900,w:400,h:280,col:'#9ca3af',st:'tbc'}];
 const H0=[{x:640,y:330,w:120,h:1000},{x:640,y:760,w:1810,h:120}];
 const ST0=[{x:640,y:200,w:120,h:130},{x:1900,y:880,w:130,h:130}].map(s=>({...s,stair:1}));
@@ -40,8 +40,8 @@ const free=(x,y)=>SH.some(s=>inShape(s,x,y))&&!SOLID.some(o=>inShape(o,x,y));
 const canStand=(x,y)=>free(x-9,y-9)&&free(x+9,y-9)&&free(x-9,y+9)&&free(x+9,y+9);
 
 /* ---------- STATE ---------- */
-const $=id=>document.getElementById(id),cv=$('c'),ctx=cv.getContext('2d'),PN=$('panel');
-let P,G,fell,watchOn,panel,cur,room,toastT=0,held,drag,PCV,mx=0,my=0,LS,FI=0,ROOMS,HALLS,STAIRS,DOORS,SH,SOLID,USE;
+const $=id=>document.getElementById(id),cv=$('c'),ctx=cv.getContext('2d'),PN=$('panel'),mapcv=$('minimap');
+let P,G,fell,watchOn,panel,cur,room,toastT=0,held,drag,PCV,mx=0,my=0,LS,FI=0,ROOMS,HALLS,STAIRS,DOORS,SH,SOLID,USE,tutorialStep=0;
 const K={},carried=()=>[...BAGC.items,...(held?[held]:[])],kg=()=>+carried().reduce((a,i)=>a+i.kg,0).toFixed(1),has=n=>carried().some(i=>i.n===n),hasWatch=()=>has('Watch');
 const hm=m=>String(m/60%24|0).padStart(2,'0')+':'+String(m%60|0).padStart(2,'0');
 const say=(m,s=3)=>{$('toast').textContent=m;$('toast').className='on';toastT=s};
@@ -49,34 +49,64 @@ function setFloor(n){FI=n;({rooms:ROOMS,halls:HALLS,stairs:STAIRS,doors:DOORS,sh
  USE=[...(n?[]:[{...OWN,t:'open your locker (#117, fictional number)',fn:()=>openPanel('locker')},{...COUNTER,t:'buy a sandwich',fn:()=>{if(G.hunger<15)return say('Not hungry yet.');G.hunger=Math.max(0,G.hunger-35);G.brain=Math.min(100,G.brain+10);say('You ate a sandwich. Hunger and tiredness ease.')}}]),
  ...STAIRS.map(s=>({x:s.x,y:s.y,w:s.w,h:s.h,t:['go up','go up, Q: go down','go down'][n],fn:()=>go(n<2?n+1:n-1),q:()=>n&&n<2&&go(n-1)}))]}
 const go=n=>{setFloor(n);say(n?'Floor '+n+'':'Floor 0',4)};
-function reset(){P={x:700,y:1260,f:1,mv:0};G={min:CFG.start,hunger:20,sleep:90,brain:100,done:[]};held=null;drag=null;fell=false;watchOn=false;panel=null;cur=null;LS=null;PN.hidden=true;setFloor(0);
+function reset(){P={x:700,y:1260,f:1,mv:0};G={min:CFG.start,hunger:20,sleep:90,brain:100,done:[],over:false};held=null;drag=null;fell=false;watchOn=false;panel=null;cur=null;room=null;LS=null;K.w=K.a=K.s=K.d=K.arrowup=K.arrowdown=K.arrowleft=K.arrowright=0;PN.hidden=true;setFloor(0);
  for(const[C,names]of[[BAGC,START.bag],[LOCKC,START.locker]]){C.items=names.map((n,i)=>{const o=body(n,...ITEMS[n]);o.x=C.x+40+(i*53)%(C.w-80);o.y=C.y+20+i*22;o.a=i;return o});for(let i=0;i<200;i++)step(C,1/60)}
- say('Welcome. I could not get as much done as I had hoped, considering my laptop almost burnt up and all.',6)}
+ openPanel('briefing')}
 
 /* ---------- INTERACTIONS ---------- */
 function nearest(){let b=null,bd=38;for(const u of USE){const d=Math.hypot(Math.max(u.x-P.x,0,P.x-u.x-u.w),Math.max(u.y-P.y,0,P.y-u.y-u.h));if(d<bd){bd=d;b=u}}return b}
+const TUTORIAL=[
+ ['Move around','Use <b>W A S D</b> or the arrow keys to walk. On a phone or tablet, press and hold the direction buttons. The school day starts after you finish this tour.'],
+ ['Read your day plan','The card in the top-left shows the next assignment, its room code, and floor. On the small map, the gold dot is you and the white outline marks your destination. Use the stairs when the room is on another floor.'],
+ ['Find the classroom','Follow the map outline and walk through the classroom doorway. You can see desks and room details only after you enter. The objective stays visible if you need to check the room code.'],
+ ['Try an activity','Near something you can use, a prompt appears at the bottom. Press <b>E</b> or tap <b>Use</b>. In a classroom, start the short sample assignment. Type an answer and press Enter; the game clock pauses while a panel is open.'],
+ ['Make the day your own','Missed an assignment? You can catch up in that room later. Books are optional; the backpack has a 10 kg limit. Press <b>Tab</b> to see items. Explore at your own pace—there is no score for choosing a particular subject.']
+];
+function renderTutorial(n){tutorialStep=Math.max(0,Math.min(TUTORIAL.length-1,n));const host=PN.querySelector('.tutorial-content');if(!host)return;const [title,copy]=TUTORIAL[tutorialStep];host.innerHTML=`<div class="welcome-mark">HOW TO PLAY · ${tutorialStep+1} OF ${TUTORIAL.length}</div><h2>${title}</h2><p>${copy}</p><div class="tutorial-progress">${TUTORIAL.map((_,i)=>`<span class="${i===tutorialStep?'active':''}"></span>`).join('')}</div><div class="welcome-actions">${tutorialStep===0?'<button data-tutorial="welcome">Back</button>':'<button data-tutorial="back">Back</button>'}${tutorialStep<TUTORIAL.length-1?'<button class="primary" data-tutorial="next">Next</button>':'<button class="primary" data-tutorial="finish">Start exploring</button>'}</div>`;host.querySelector('button.primary,button')?.focus()}
 function openPanel(m){panel=m;PN.hidden=false;PCV=null;
- if(m==='lesson')PN.innerHTML=`<h3>${LS.s} question <span id=ln></span>/5</h3><p id=lq></p><input id=la autocomplete=off placeholder="Type your answer, press Enter."><p id=lf></p><small>[Esc] to leave the assignment.</small>`,nextQ(true);
- else if(m==='laptop')PN.innerHTML=`<h3>Laptop timetable</h3><table>${TT.map(t=>`<tr${G.min>=t[0]&&G.min<t[1]?' class=now':''}><td>${hm(t[0])}–${hm(t[1])}<td>${t[2]}<td>${t[3]||'–'}`).join('')}</table><small>Room codes are inaccurate, so they'll be in for a surprise. Esc to close.</small>`;
- else{PN.innerHTML='<canvas id=pc width=640 height=400></canvas><small>Drag items with the mouse. Pull one up and out of the opening to hold it; drop it back through the opening to store it. Tab or Esc to close.</small>';PCV=$('pc');PCV.onpointerdown=pdown}
- const i=$('la');i&&i.focus()}
-function closePanel(){if(drag)release();panel=null;PCV=null;PN.hidden=true}
+ if(m==='briefing')PN.innerHTML='<div class="welcome-mark">CDH · VENLO</div><h2>Could Da Vinci be your next step?</h2><p>Take a relaxed look around College Den Hulster. Try a few sample lessons, explore the rooms, and see what feels interesting to you.</p><p class="welcome-note">No score and no wrong choices. The day pauses whenever a panel is open.</p><div class="welcome-actions"><button class="primary" id="start-day">Explore the school</button><button id="start-tutorial">Take a quick tutorial</button><button id="open-guide">What is Da Vinci?</button><button id="open-timetable">See the day plan</button></div><small>Move with WASD or arrow keys · E to interact · Tab for your backpack</small>';
+ else if(m==='results')PN.innerHTML=`<h2>School's out</h2><p>You finished <b>${G.done.length} of ${TT.filter(t=>t[3]).length}</b> assignments.</p><p>${G.done.length===TT.filter(t=>t[3]).length?'Excellent work — every assignment is complete.':`Completed: ${G.done.length?G.done.join(', '):'none yet'}.`}</p><button class="primary" id="restart-day">Start another day</button>`;
+ else if(m==='guide')PN.innerHTML='<div class="welcome-mark">A QUICK GUIDE</div><h2>What makes Da Vinci different?</h2><p>College Den Hulster describes Da Vinci as bilingual VWO with a compacted timetable, plus space for individual projects and guidance.</p><div class="guide-facts"><article><b>Learn in two languages</b><span>The school says more than half of Da Vinci lessons are taught in English.</span></article><article><b>Make room for curiosity</b><span>Da Vinci Day can include subjects such as astronomy, Japanese, and film education, as well as projects and visits.</span></article><article><b>Get personal coaching</b><span>Students have individual conversations about progress, plans, opportunities, and challenges.</span></article></div><p>That’s the school’s description; ask current students what it feels like day to day.</p><p><a href="https://www.ogvo.nl/collegedenhulster/da-vinci-onderwijs-voor-hoog-en-meerbegaafden/" target="_blank" rel="noopener">College Den Hulster: Da Vinci ↗</a> · <a href="https://www.ogvo.nl/collegedenhulster/onderwijsaanbod/tweetalig-onderwijs-tto/" target="_blank" rel="noopener">Bilingual education ↗</a></p><button id="back-welcome">Back</button><button class="primary" id="start-day">Explore the school</button>';
+ else if(m==='tutorial')PN.innerHTML='<div class="tutorial-content"></div>';
+ else if(m==='lesson')PN.innerHTML=`<h3>${LS.s} assignment <span id=ln></span>/5</h3><p id=lq></p><input id=la autocomplete=off placeholder="Type your answer, then press Enter."><p id=lf></p><small>Enter submits · Esc leaves the assignment. The school clock pauses while you work.</small>`,nextQ(true);
+ else if(m==='laptop')PN.innerHTML=`<h3>Today's timetable</h3><table>${TT.map(t=>`<tr class="${G.min>=t[0]&&G.min<t[1]?'now ':''}${t[3]&&G.done.includes(t[2])?'done':''}"><td>${hm(t[0])}–${hm(t[1])}</td><td>${t[2]}</td><td>${t[3]||'–'}</td><td>${G.done.includes(t[2])?'✓':G.min>=t[0]&&t[3]?'Ready to catch up':''}</td></tr>`).join('')}</table><small>Room labels marked “prototype” are invented. Esc to close.</small>`;
+ else{PN.innerHTML='<canvas id=pc width=640 height=400></canvas><div id="inventory-controls"></div><small>Drag items between the backpack, hand, and locker—or use the buttons below. Tab or Esc closes this panel.</small>';PCV=$('pc');PCV.onpointerdown=pdown;renderInventoryControls()}
+ PN.innerHTML='<div class="panel-card">'+PN.innerHTML+'</div>';
+ if(m==='tutorial')renderTutorial(0);
+ const i=$('la');if(i)i.focus();else PN.querySelector('button')?.focus()}
+function closePanel(){if(drag)release();panel=null;PCV=null;PN.hidden=true;K.w=K.a=K.s=K.d=K.arrowup=K.arrowdown=K.arrowleft=K.arrowright=0}
 
 /* ---------- INPUT ---------- */
 addEventListener('keydown',e=>{const k=e.key.toLowerCase();
- if(e.target.tagName==='INPUT'){if(k==='escape')closePanel();else if(k==='enter')submit();return}
+ if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'){if(k==='escape')closePanel();else if(k==='enter'&&e.target.tagName==='INPUT')submit();return}
  K[k]=1;if(['tab','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();if(e.repeat)return;
- if(k==='r'&&fell)reset();else if(fell)return;
+ if(k==='r'&&(fell||G.over))reset();else if(fell||G.over)return;
  else if(k==='tab')panel?closePanel():openPanel('bag');
  else if(k==='escape')closePanel();
  else if(k==='e')panel?closePanel():cur&&cur.fn();
  else if(k==='q'&&!panel&&cur&&cur.q)cur.q();
  else if(k==='1'&&!panel){if(!hasWatch())say('You need your watch. It is in your backpack or locker.');else watchOn=!watchOn}});
-cv.onclick=()=>{if(panel||fell||!held)return;if(held.n!=='Laptop')return say('You are holding your '+held.n.toLowerCase()+'.');LES()?say("It's taboo to open the laptop. Best not to.",4):openPanel('laptop')};
+cv.onclick=()=>{if(panel||fell||G.over||!held)return;if(held.n!=='Laptop')return say('You are holding your '+held.n.toLowerCase()+'.');openPanel('laptop')};
 addEventListener('keyup',e=>K[e.key.toLowerCase()]=0);
+PN.addEventListener('click',e=>{
+ if(e.target.id==='start-day')closePanel();
+ else if(e.target.id==='start-tutorial'||e.target.id==='tutorial-open')openPanel('tutorial');
+ else if(e.target.id==='open-guide')openPanel('guide');
+ else if(e.target.id==='back-welcome')openPanel('briefing');
+ else if(e.target.id==='open-timetable')openPanel('laptop');
+ else if(e.target.id==='restart-day')reset();
+ else if(e.target.dataset.tutorial){const action=e.target.dataset.tutorial;if(action==='finish')closePanel();else if(action==='welcome')openPanel('briefing');else renderTutorial(tutorialStep+(action==='next'?1:-1))}
+ else if(e.target.dataset.take){const C=e.target.dataset.source==='locker'?LOCKC:BAGC,o=C.items[Number(e.target.dataset.take)];if(held)say('Your hand is full. Put that item away first.');else if(C===LOCKC&&o&&kg()+o.kg>CFG.limit)say('That would put your bag over the 10 kg limit. Put something away first.');else if(o){C.items.splice(C.items.indexOf(o),1);held=o;o.x=320;o.y=60;o.vx=o.vy=o.va=0;renderInventoryControls()}}
+ else if(e.target.dataset.stow&&held){const C=e.target.dataset.stow==='locker'?LOCKC:BAGC;if(C===LOCKC&&panel!=='locker')return;held.x=C.x+C.w/2;held.y=C.y+35;held.vx=held.vy=held.va=0;C.items.push(held);held=null;renderInventoryControls()}
+});
+document.querySelectorAll('#touch-controls [data-key]').forEach(b=>{const down=e=>{e.preventDefault();K[b.dataset.key]=1},up=()=>K[b.dataset.key]=0;b.addEventListener('pointerdown',down);['pointerup','pointercancel','lostpointercapture'].forEach(n=>b.addEventListener(n,up))});
+ $('tutorial-open').addEventListener('click',()=>openPanel('tutorial'));
+ $('davinci-info').addEventListener('click',()=>openPanel('guide'));
+$('touch-action').addEventListener('click',()=>{if(!panel&&!fell&&!G.over&&cur)cur.fn()});
 
 /* ---------- UPDATE ---------- */
 function update(dt){
+ if(G.over)return;
  const k=n=>K[n]?1:0;let dx=k('d')+k('arrowright')-k('a')-k('arrowleft'),dy=k('s')+k('arrowdown')-k('w')-k('arrowup');
  if(dx&&dy){dx*=.7071;dy*=.7071}
  const sp=CFG.speed*(1-kg()/40)*(.7+.3*G.sleep/100)*dt;
@@ -86,8 +116,8 @@ function update(dt){
  const m=dt*CFG.minPerSec;G.min+=m;G.hunger=Math.min(100,G.hunger+m*.13);G.sleep=Math.max(0,G.sleep-m*.05*(G.brain<=0?3:1));if(!LES())G.brain=Math.min(100,G.brain+m*.25);
  if(kg()>CFG.limit){fell=true;say('Gravity strikes again. Press R for a retry.',1e9)}
  const r=ROOMS.find(r=>inShape(r,P.x,P.y));if(r&&r!==room)say((r.code?r.code+' · ':'')+r.name+' – '+STATUS[r.st]);room=r;
- const L=LES();cur=nearest()||(L&&room&&room.code===L[3]&&!G.done.includes(L[2])?{t:'start the '+L[2]+' assignment',fn:()=>startLesson(L)}:null);
- if(G.min>=930&&!G.over){G.over=1;say("School's out. Assignments finished: "+G.done.length+"/"+TT.filter(t=>t[3]).length+".",8)}
+ const L=nextTask(),ready=L&&G.min>=L[0];cur=nearest()||(ready&&room&&room.code===L[3]?{t:'start the '+L[2]+' assignment',fn:()=>startLesson(L)}:null);
+ if(G.min>=930){G.min=930;G.over=true;openPanel('results');return}
  $('prompt').textContent=cur&&!panel?'E: '+cur.t:''}
 
 /* ---------- RENDER ---------- */
@@ -101,11 +131,11 @@ function person(t){const{x,y}=P,sw=P.mv?Math.sin(t*12)*6:0;ctx.save();
  ctx.moveTo(x,y+3);ctx.lineTo(x-5+sw,y+13);ctx.moveTo(x,y+3);ctx.lineTo(x+5-sw,y+13);ctx.stroke();ctx.restore()}
 function draw(t){
  const W=cv.width,H=cv.height,cx=Math.max(0,Math.min(CFG.world.w-W,P.x-W/2))|0,cy=Math.max(0,Math.min(CFG.world.h-H,P.y-H/2))|0;
- ctx.fillStyle='#d9dde1';ctx.fillRect(0,0,W,H);ctx.save();ctx.translate(-cx,-cy);
- ctx.strokeStyle='rgba(0,0,0,.12)';ctx.lineWidth=2;
- for(let x=(cx/96|0)*96;x<cx+W;x+=96)for(let y=(cy/64|0)*64;y<cy+H;y+=64){ctx.strokeRect(x+6,y+6,84,52);if((x/96+y/64)%3==0){ctx.fillStyle='#bfe1ff';ctx.fillRect(x+16,y+14,64,36)}}
- ctx.strokeStyle='#111';ctx.lineWidth=18;ctx.lineJoin='round';SH.forEach(s=>{path(s);ctx.stroke()});
- SH.forEach(s=>{path(s);ctx.fillStyle=s.door?'#ffd60a':s.stair?'#ffe066':'#22d13a';ctx.fill()});
+ ctx.fillStyle='#c9c9bf';ctx.fillRect(0,0,W,H);ctx.save();ctx.translate(-cx,-cy);
+ ctx.strokeStyle='rgba(75,77,69,.09)';ctx.lineWidth=1;
+ for(let x=(cx/96|0)*96;x<cx+W;x+=96)for(let y=(cy/64|0)*64;y<cy+H;y+=64)ctx.strokeRect(x+6,y+6,84,52);
+ ctx.strokeStyle='#706f66';ctx.lineWidth=12;ctx.lineJoin='round';SH.forEach(s=>{path(s);ctx.stroke()});
+ SH.forEach(s=>{path(s);ctx.fillStyle=s.door?'#b98b62':s.stair?'#b7a56d':ROOMS.includes(s)?'#d5d3c7':'#c3c4ba';ctx.fill()});
  ctx.save();ctx.beginPath();SH.forEach(s=>s.t==='c'?(ctx.moveTo(s.cx+s.r,s.cy),ctx.arc(s.cx,s.cy,s.r,0,7)):ctx.rect(s.x,s.y,s.w,s.h));ctx.clip();
  ctx.strokeStyle='rgba(0,0,0,.09)';ctx.lineWidth=2;for(let x=(cx/48|0)*48;x<cx+W;x+=48){ctx.beginPath();ctx.moveTo(x,cy);ctx.lineTo(x,cy+H);ctx.stroke()}
  for(let y=(cy/48|0)*48;y<cy+H;y+=48){ctx.beginPath();ctx.moveTo(cx,y);ctx.lineTo(cx+W,y);ctx.stroke()}ctx.restore();
@@ -113,8 +143,14 @@ function draw(t){
  STAIRS.forEach(s=>{for(let y=s.y+14;y<s.y+s.h;y+=16){ctx.beginPath();ctx.moveTo(s.x+8,y);ctx.lineTo(s.x+s.w-8,y);ctx.stroke()}});
  (FI?[]:LOCK).forEach(l=>{ctx.fillStyle=l.own?'#ffd60a':'#60a5fa';ctx.fillRect(l.x,l.y,l.w,l.h);ctx.strokeRect(l.x,l.y,l.w,l.h);ctx.fillStyle='#111';ctx.fillRect(l.x+l.w-9,l.y+l.h/2,3,8)});
  if(!FI){ctx.fillStyle='#f59e0b';ctx.fillRect(COUNTER.x,COUNTER.y,COUNTER.w,COUNTER.h);ctx.strokeRect(COUNTER.x,COUNTER.y,COUNTER.w,COUNTER.h)}
- SOLID.forEach(o=>{if(o.desk){ctx.fillStyle='#e0a458';ctx.fillRect(o.x,o.y,o.w,o.h);ctx.strokeRect(o.x,o.y,o.w,o.h)}});
- ROOMS.forEach(r=>{if(r.wb){ctx.fillStyle='#fff';ctx.fillRect(r.x+30,r.wb,140,8);ctx.strokeRect(r.x+30,r.wb,140,8)}});
+ const inside=r=>inShape(r,P.x,P.y);
+ SOLID.forEach(o=>{if(o.desk&&ROOMS.some(r=>r.wb&&inside(r)&&o.x>=r.x&&o.x<r.x+r.w&&o.y>=r.y&&o.y<r.y+r.h)){ctx.fillStyle='#b88a5a';ctx.fillRect(o.x,o.y,o.w,o.h);ctx.strokeStyle='#5e4936';ctx.lineWidth=2;ctx.strokeRect(o.x,o.y,o.w,o.h);ctx.fillStyle='#384b5b';ctx.fillRect(o.x+8,o.y+5,10,8)}});
+ ROOMS.forEach(r=>{if(r.wb&&inside(r)){const lower=r.wb>r.y+r.h/2,wallY=lower?r.y+12:r.y+r.h-22,deskY=lower?r.y+r.h-62:r.y+38;ctx.fillStyle='#e7e5d9';ctx.fillRect(r.x+24,wallY,116,7);ctx.strokeStyle='#78796f';ctx.lineWidth=1.5;ctx.strokeRect(r.x+24,wallY,116,7);
+  ctx.fillStyle='#8c795f';ctx.fillRect(r.x+44,deskY,56,22);ctx.fillStyle='#555e5c';ctx.fillRect(r.x+50,deskY+4,18,8);ctx.fillStyle='#bf7545';ctx.fillRect(r.x+76,deskY+3,10,5);
+  ctx.fillStyle='#6e8b70';ctx.fillRect(r.x+153,r.y+28,7,23);ctx.beginPath();ctx.arc(r.x+156,r.y+25,9,0,Math.PI*2);ctx.fill();ctx.fillRect(r.x+146,r.y+49,20,5);
+  const accent=r.code&&r.code[0]==='E';ctx.fillStyle=accent?'#7895a0':'#b9825c';ctx.fillRect(r.x+145,wallY+13,24,28);ctx.strokeStyle='#665f55';ctx.strokeRect(r.x+145,wallY+13,24,28);
+  if(accent){ctx.fillStyle='#777b76';ctx.fillRect(r.x+24,r.y+r.h/2-9,24,18);ctx.strokeRect(r.x+24,r.y+r.h/2-9,24,18);ctx.fillStyle='#bf7545';ctx.fillRect(r.x+31,r.y+r.h/2-5,10,10)}
+ }});
  ctx.font='700 14px system-ui';
  ROOMS.forEach(r=>tag(r.t==='c'?r.cx-46:r.x+10,r.t==='c'?r.cy-r.r+28:r.y+10,(r.code?r.code+' ':'')+r.name,r.col));
  STAIRS.forEach(s=>tag(s.x+4,s.y+4,'Stairs','#ffd60a'));
@@ -122,13 +158,22 @@ function draw(t){
 
 /* ---------- HUD ---------- */
 const bar=(i,f,t)=>{$('b'+i).style.width=Math.min(100,f*100)+'%';$('v'+i).textContent=t};
-function hud(){const w=kg();bar(0,w/CFG.limit,w+' kg');bar(1,G.hunger/100,Math.round(G.hunger));bar(2,G.sleep/100,Math.round(G.sleep)+'%');bar(3,G.brain/100,Math.round(G.brain)+'%');
- $('watch').hidden=!(watchOn&&hasWatch());$('watch').textContent=hm(G.min);$('hand').textContent='Floor '+FI+'. Hand: '+(held?held.n+(held.n==='Laptop'?' (click to open)':''):'empty')}
+function nextTask(){return TT.find(t=>t[3]&&!G.done.includes(t[2])&&G.min>=t[0])||TT.find(t=>t[3]&&!G.done.includes(t[2]))||null}
+function hud(){const w=kg(),task=nextTask();bar(0,w/CFG.limit,w.toFixed(1)+' kg');bar(1,G.hunger/100,Math.round(G.hunger)+'%');bar(2,G.sleep/100,Math.round(G.sleep)+'%');bar(3,G.brain/100,Math.round(G.brain)+'%');
+ $('clockTime').textContent=hm(G.min);$('clockState').textContent=G.over?'Day complete':G.min<510?'Getting ready':task&&G.min>=task[0]?'Catch-up available':task?'Next class':'All assignments done';
+ $('objective').innerHTML=task?`<strong>${G.min>=task[0]?'Assignment to finish':'Coming up'} · ${G.done.length}/${TT.filter(t=>t[3]).length} done</strong><span>${task[2]} · ${hm(task[0])} · Floor ${task[3][1]} · ${task[3]}</span>`:`<strong>All assignments complete</strong><span>Explore the school until 15:30.</span>`;
+ $('map-floor').textContent='Floor '+FI;$('watch').hidden=!(watchOn&&hasWatch());$('watch').textContent=hm(G.min);$('hand').textContent='Hand: '+(held?held.n+(held.n==='Laptop'?' · click anywhere to open':''):'empty');drawMiniMap(task)}
+function drawMiniMap(task){const g=mapcv.getContext('2d'),w=mapcv.width,h=mapcv.height,p=8,sx=(w-2*p)/CFG.world.w,sy=(h-2*p)/CFG.world.h,x=v=>p+v*sx,y=v=>p+v*sy;g.clearRect(0,0,w,h);g.fillStyle='#132037';g.fillRect(0,0,w,h);
+ g.fillStyle='#27364d';HALLS.forEach(a=>g.fillRect(x(a.x),y(a.y),a.w*sx,a.h*sy));
+ ROOMS.forEach(r=>{g.fillStyle=r.col+'b8';g.strokeStyle=r.col;g.lineWidth=1.4;if(r.t==='c'){g.beginPath();g.ellipse(x(r.cx),y(r.cy),r.r*sx,r.r*sy,0,0,Math.PI*2);g.fill();g.stroke()}else{g.fillRect(x(r.x),y(r.y),r.w*sx,r.h*sy);g.strokeRect(x(r.x),y(r.y),r.w*sx,r.h*sy)}});
+ STAIRS.forEach(a=>{g.fillStyle='#ffd66b';g.fillRect(x(a.x),y(a.y),a.w*sx,a.h*sy)});
+ if(task&&task[3]){const r=ROOMS.find(r=>r.code===task[3]);if(r){g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([3,2]);if(r.t==='c'){g.beginPath();g.ellipse(x(r.cx),y(r.cy),r.r*sx,r.r*sy,0,0,Math.PI*2);g.stroke()}else g.strokeRect(x(r.x)-2,y(r.y)-2,r.w*sx+4,r.h*sy+4);g.setLineDash([])}}
+ g.fillStyle='#ffcf5a';g.strokeStyle='#101827';g.lineWidth=2;g.beginPath();g.arc(x(P.x),y(P.y),4,0,Math.PI*2);g.fill();g.stroke()}
 
 /* ---------- LESSONS: typed assignments ---------- */
 const R=(a,b)=>a+Math.floor(Math.random()*(b-a+1)),pick=a=>a[R(0,a.length-1)];
 const WORDS=[['hond','dog'],['kat','cat'],['huis','house'],['boek','book'],['fiets','bike'],['school','school']];
-const QA={Art:[['Mix red and blue. What color do you see?','purple'],['What is the primary colour between red and blue?','yellow'],['Mix blue and yellow: which colour?','green']],
+const QA={Art:[['Mix red and blue. What color do you see?','purple'],['Are red, yellow, and blue primary colors in traditional painting? (yes/no)','yes'],['Mix blue and yellow: which colour?','green']],
  Music:[['How many beats is a whole note in 4/4 time?','4'],['How many note letters are there?','7']],
  Technology:[['101 in base 2 equals which number?','5'],['110 in base 2 equals which number?','6'],['1000 in base 2 equals which number?','8']]};
 const GEN={Maths:()=>{const a=R(3,12),b=R(3,12),x=R(2,9),k=R(0,2);return k?k>1?['Solve for x:  '+a+'x + '+b+' = '+(a*x+b),x]:[a*b+' ÷ '+a+' = ?',b]:[a+' × '+b+' = ?',a*b]},
@@ -137,12 +182,11 @@ const GEN={Maths:()=>{const a=R(3,12),b=R(3,12),x=R(2,9),k=R(0,2);return k?k>1?[
  English:()=>{const w=pick(WORDS);return['Type the English word for "'+w[0]+'"',w[1]]}};
 ['Art','Music','Technology'].forEach(s=>GEN[s]=()=>pick(QA[s]));
 const LES=()=>TT.find(t=>t[3]&&G.min>=t[0]&&G.min<t[1]);
-function startLesson(l){const b=BOOK[l[2]];if(b&&!has(b))return say('You forgot the '+b+'. Fetch it from your locker during a break.',5);
- if(G.brain<=0)return say('Your brain is empty so go eat something.',5);LS={s:l[2],n:0};openPanel('lesson')}
+function startLesson(l){if(G.brain<=0)return say('Your focus is empty. Take a short break, then try again.',5);LS={s:l[2],n:0};openPanel('lesson')}
 function nextQ(first){[LS.q,LS.a]=GEN[LS.s]();$('ln').textContent=LS.n+1;$('lq').textContent=LS.q;if(!first)$('la').value=''}
 function submit(){const v=$('la').value.trim().toLowerCase();if(!v)return;
- if(v===String(LS.a).toLowerCase()){G.brain=Math.max(0,G.brain-4-(100-G.sleep)/15);if(++LS.n>=5){G.done.push(LS.s);closePanel();return say(LS.s+' is done.',4)}nextQ();$('lf').textContent='Indeed.'}
- else{G.brain=Math.max(0,G.brain-1);$('la').value='';$('lf').textContent='Nope. try again.'}}
+ if(v===String(LS.a).toLowerCase()){G.brain=Math.max(0,G.brain-.8-(100-G.sleep)/80);if(++LS.n>=5){G.done.push(LS.s);closePanel();return say(LS.s+' is done.',4)}nextQ();$('lf').textContent='Correct.'}
+ else{G.brain=Math.max(0,G.brain-.25);$('la').value='';$('lf').textContent='Not quite. Try once more.'}}
 
 /* ---------- BACKPACK PHYSICS: rigid bodies made of circles, impulse solver ---------- */
 const BAGC={x:40,y:150,w:240,h:230,items:[],name:'Backpack'},LOCKC={x:400,y:110,w:190,h:270,items:[],name:'Locker #117 (fictional)'};
@@ -164,11 +208,12 @@ const mp=e=>{if(!PCV)return;const r=PCV.getBoundingClientRect();mx=(e.clientX-r.
 const touch=(o,x,y)=>{const dx=x-o.x,dy=y-o.y,c=Math.cos(o.a),s=Math.sin(o.a);return Math.abs(dx*c+dy*s)<=o.w/2+3&&Math.abs(-dx*s+dy*c)<=o.h/2+3};
 function pdown(e){mp(e);if(drag)return;
  if(held&&mx>280&&mx<360&&my>20&&my<95){drag={o:held,C:null,gx:mx-held.x,gy:my-held.y};held=null;return}
- for(const C of zones())for(let i=C.items.length;i--;){const o=C.items[i];if(touch(o,mx,my)){drag={o,C,gx:mx-o.x,gy:my-o.y};return}}}
+ for(const C of zones())for(let i=C.items.length;i--;){const o=C.items[i];if(touch(o,mx,my)){if(C===LOCKC&&kg()+o.kg>CFG.limit){say('That would put your bag over the 10 kg limit. Put something away first.');return}drag={o,C,gx:mx-o.x,gy:my-o.y};return}}}
 function release(){const o=drag.o,f=drag.C,to=zones().find(C=>inZone(C,o));drag=null;
- if(to){if(f!==to){f&&f.items.splice(f.items.indexOf(o),1);to.items.push(o)}return}
- if(f&&held){o.y=f.y+10;say("Your hand is full, you aren't Steve, don't be ridiculous.");return}
- if(f)f.items.splice(f.items.indexOf(o),1);o.vx=o.vy=o.va=0;held=o}
+ if(f===LOCKC&&to!==LOCKC&&kg()+o.kg>CFG.limit){o.y=f.y+38;say('That would put your bag over the 10 kg limit. Put something away first.');renderInventoryControls();return}
+ if(to){if(f!==to){f&&f.items.splice(f.items.indexOf(o),1);to.items.push(o)}renderInventoryControls();return}
+ if(f&&held){o.y=f.y+10;say('Your hand is full. Put that item away first.');renderInventoryControls();return}
+ if(f)f.items.splice(f.items.indexOf(o),1);o.vx=o.vy=o.va=0;held=o;renderInventoryControls()}
 addEventListener('pointermove',mp);addEventListener('pointerup',()=>drag&&release());
 function tickPanel(dt){if(drag&&!drag.C){const o=drag.o;o.x+=(mx-drag.gx-o.x)*.4;o.y+=(my-drag.gy-o.y)*.4;const z=zones().find(C=>inZone(C,o)&&o.y>C.y);if(z){z.items.push(o);drag.C=z}}
  zones().forEach(C=>step(C,dt));if(held){held.x=320;held.y=60;held.a=0}drawPanel()}
@@ -182,6 +227,8 @@ function drawPanel(){const g=PCV.getContext('2d');g.fillStyle='#1c1c1c';g.fillRe
  g.strokeStyle='#fff';g.lineWidth=2;g.setLineDash([6,4]);g.strokeRect(280,20,80,75);g.setLineDash([]);g.fillStyle='#fff';g.fillText('In hand',296,14);
  if(held){box(g,held);g.fillText(held.n,284,112)}if(drag&&!drag.C)box(g,drag.o);
  g.fillText(kg()+' kg carried (limit '+CFG.limit+')',420,20)}
+function renderInventoryControls(){const host=$('inventory-controls');if(!host)return;const list=C=>`<section class="inventory-column"><h4>${C.name} · ${C.items.length} items</h4><ul>${C.items.length?C.items.map((o,i)=>`<li><span>${o.n} <small>(${o.kg} kg)</small></span><button data-source="${C===LOCKC?'locker':'bag'}" data-take="${i}" ${(held||C===LOCKC&&kg()+o.kg>CFG.limit)?'disabled':''}>Take</button></li>`).join(''):'<li><span>Empty</span></li>'}</ul></section>`;
+ host.innerHTML=list(BAGC)+(panel==='locker'?list(LOCKC):'')+`<section class="inventory-column"><h4>In hand</h4><ul><li><span>${held?held.n+' ('+held.kg+' kg)':'Empty'}</span>${held?`<button data-stow="bag">Put in backpack</button>${panel==='locker'?'<button data-stow="locker">Put in locker</button>':''}`:'<span></span>'}</li></ul></section>`}
 
 /* ---------- LOOP ---------- */
 const fit=()=>{cv.width=innerWidth;cv.height=innerHeight};addEventListener('resize',fit);fit();reset();

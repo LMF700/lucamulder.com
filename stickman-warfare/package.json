@@ -1,0 +1,17 @@
+{
+  "name": "stickman-warfare",
+  "version": "0.1.0",
+  "description": "Stickman Warfare: 2D multiplayer sidescrolling combat game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server/src/index.js",
+    "dev": "node --watch server/src/index.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
